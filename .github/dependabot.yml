@@ -31,7 +31,7 @@ updates:
       - dependency-name: flutter_rust_bridge
     groups:
       riverpod:
-        patterns: ['*riverpod*', 'custom_lint']
+        patterns: ['*riverpod*']
 
   - package-ecosystem: github-actions
     directory: /
