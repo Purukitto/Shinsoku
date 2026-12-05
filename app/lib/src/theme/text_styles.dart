@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'colors.dart';
 
 /// Bundled fonts (declared in pubspec). Using plain [TextStyle] with a

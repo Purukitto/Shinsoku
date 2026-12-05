@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// An accent the app can wear: the gradient it fills with, the colour drawn on
 /// that fill, and the hues taken from it for text and icons. Light surfaces need
