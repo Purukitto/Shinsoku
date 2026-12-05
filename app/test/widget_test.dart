@@ -69,6 +69,19 @@ class _FakeSettings extends SettingsNotifier {
   AppSettings build() => initial;
 }
 
+/// Records the folders Settings picks, without writing the settings file.
+class _FolderSettings extends _FakeSettings {
+  _FolderSettings(super.initial);
+
+  final List<String> picked = [];
+
+  @override
+  void setDownloadDir(String path) {
+    picked.add(path);
+    state = state.copyWith(downloadDir: path);
+  }
+}
+
 /// Startup entry in memory; records what Settings asked for.
 class _FakeAutostart implements AutostartService {
   bool on = false;
@@ -395,13 +408,14 @@ void main() {
 
   testWidgets('a download page fits a phone', (tester) async {
     _phone(tester);
-    final downloads = _FakeDownloads([_failed]);
+    // a long folder, which must wrap rather than overflow
+    final item = _failed.copyWith(folder: '/storage/emulated/0/Download/Shinsoku');
+    final downloads = _FakeDownloads([item]);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           downloadsProvider.overrideWith(() => downloads),
-          downloadDirProvider.overrideWith((ref) async => '/storage/emulated/0/Download/Shinsoku'),
-          liveDownloadProvider.overrideWith((ref, id) => Stream.value(_failed)),
+          liveDownloadProvider.overrideWith((ref, id) => Stream.value(item)),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -421,6 +435,56 @@ void main() {
     expect(find.text('/storage/emulated/0/Download/Shinsoku'), findsOneWidget);
     await tester.tap(find.text('Retry'));
     expect(downloads.resumed, ['a']);
+  });
+
+  group('download folder in Settings', () {
+    Future<_FolderSettings> pump(
+      WidgetTester tester, {
+      required String picked,
+      String? using,
+    }) async {
+      tester.view.physicalSize = const Size(1400, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final settings = _FolderSettings(AppSettings(downloadDir: picked));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsProvider.overrideWith(() => settings),
+            captureProvider.overrideWith(() => _FakeCapture(running: false)),
+            autostartServiceProvider.overrideWithValue(_FakeAutostart()),
+            downloadDirProvider.overrideWith((ref) async => using ?? picked),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: SingleChildScrollView(child: SettingsScreen())),
+          ),
+        ),
+      );
+      await tester.pump();
+      return settings;
+    }
+
+    testWidgets('shows the default with no way back to it', (tester) async {
+      await pump(tester, picked: '', using: '/home/me/Downloads');
+      expect(find.text('/home/me/Downloads'), findsOneWidget);
+      expect(find.text('Change'), findsOneWidget);
+      expect(find.text('Use default'), findsNothing);
+    });
+
+    testWidgets('shows a picked folder and goes back to the default', (tester) async {
+      final settings = await pump(tester, picked: '/data/downloads');
+      expect(find.text('/data/downloads'), findsOneWidget);
+      await tester.tap(find.text('Use default'));
+      expect(settings.picked, ['']);
+    });
+
+    testWidgets('says where downloads go when the picked folder is gone', (tester) async {
+      await pump(tester, picked: '/media/usb/dl', using: '/home/me/Downloads');
+      expect(
+        find.text('Can’t open /media/usb/dl, so new downloads go to /home/me/Downloads.'),
+        findsOneWidget,
+      );
+    });
   });
 
   testWidgets('Settings fits a phone', (tester) async {

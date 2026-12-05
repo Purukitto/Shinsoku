@@ -1,17 +1,20 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/off_peak.dart';
 import '../../../platform.dart';
 import '../../../providers/autostart_provider.dart';
 import '../../../providers/capture_provider.dart';
+import '../../../providers/downloads_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../rust/api.dart' as rust;
 import '../../../services/settings_service.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/text_styles.dart';
+import '../../widgets/s_btn.dart';
 import '../../widgets/s_toggle.dart';
 import '../../widgets/segmented_control.dart';
 import '../../widgets/volt_slider.dart';
@@ -105,10 +108,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             icon: Icons.folder_rounded,
             title: 'Files',
             children: [
+              _downloadFolder(s, set),
               _row(
                 'Sort into category folders',
                 desc: 'Save into Videos, Images, Documents… subfolders of your download folder.',
-                last: true,
                 child: SToggle(value: s.categorize, onChanged: set.setCategorize),
               ),
             ],
@@ -264,7 +267,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Widget _row(String title, {String? desc, required Widget child, bool last = false}) {
+  Widget _row(
+    String title, {
+    String? desc,
+    TextStyle? descStyle,
+    Widget? child,
+    bool last = false,
+  }) {
     final c = context.colors;
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -272,7 +281,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         Text(title, style: c.text.uiMd().copyWith(fontWeight: FontWeight.w500, fontSize: 14)),
         if (desc != null) ...[
           const SizedBox(height: 3),
-          Text(desc, style: c.text.uiBase(color: c.low).copyWith(fontSize: 12.5)),
+          Text(desc, style: descStyle ?? c.text.uiBase(color: c.low).copyWith(fontSize: 12.5)),
         ],
       ],
     );
@@ -285,7 +294,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           : BoxDecoration(
               border: Border(top: BorderSide(color: c.line)),
             ),
-      child: compact && child is! SToggle
+      child: child == null
+          ? text
+          : compact && child is! SToggle
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [text, const SizedBox(height: 14), child],
@@ -304,6 +315,61 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
     );
+  }
+
+  /// Where new downloads go. Desktop picks any folder; Android keeps its own
+  /// folder in shared storage, the one place it may write without asking.
+  Widget _downloadFolder(AppSettings s, SettingsNotifier set) {
+    final c = context.colors;
+    final dir = ref.watch(downloadDirProvider).value ?? '';
+    final picked = s.downloadDir;
+    // the provider falls back to the default when the picked folder can't be made
+    final unreachable = picked.isNotEmpty && dir.isNotEmpty && dir != picked;
+    return _row(
+      'Download folder',
+      desc: unreachable ? 'Can’t open $picked, so new downloads go to $dir.' : dir,
+      descStyle: unreachable
+          ? c.text.uiBase(color: c.amber).copyWith(fontSize: 12.5)
+          : c.text.monoSm(color: c.low).copyWith(fontSize: 12),
+      last: true,
+      child: !isDesktop
+          ? null
+          // shrinks rather than overflows with large text
+          : FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (picked.isNotEmpty) ...[
+                    SBtn(
+                      kind: BtnKind.plain,
+                      size: BtnSize.sm,
+                      onPressed: () => set.setDownloadDir(''),
+                      child: const Text('Use default'),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  SBtn(
+                    size: BtnSize.sm,
+                    icon: Icons.folder_open_rounded,
+                    onPressed: () => _pickFolder(dir, set),
+                    child: const Text('Change'),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Future<void> _pickFolder(String current, SettingsNotifier set) async {
+    final path = await FileSelectorPlatform.instance.getDirectoryPathWithOptions(
+      FileDialogOptions(
+        initialDirectory: current.isEmpty ? null : current,
+        confirmButtonText: 'Use this folder',
+        canCreateDirectories: true,
+      ),
+    );
+    if (path != null && path.isNotEmpty) set.setDownloadDir(path);
   }
 
   /// What the extension needs to connect. Primary path is one pairing code;

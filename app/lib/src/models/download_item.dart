@@ -20,6 +20,10 @@ class DownloadItem {
   /// Where the file is saved, once finished.
   final String path;
 
+  /// The download folder it was added to; the file lands here or in one of its
+  /// category subfolders.
+  final String folder;
+
   /// Page the download came from (its `Referer` header), when known.
   final String? referrer;
   final String host;
@@ -59,6 +63,7 @@ class DownloadItem {
     required this.name,
     this.url = '',
     this.path = '',
+    this.folder = '',
     this.referrer,
     required this.host,
     required this.fileType,
@@ -98,6 +103,7 @@ class DownloadItem {
     String? name,
     String? url,
     String? path,
+    String? folder,
     String? referrer,
     String? host,
     FileType? fileType,
@@ -125,6 +131,7 @@ class DownloadItem {
     name: name ?? this.name,
     url: url ?? this.url,
     path: path ?? this.path,
+    folder: folder ?? this.folder,
     referrer: referrer ?? this.referrer,
     host: host ?? this.host,
     fileType: fileType ?? this.fileType,

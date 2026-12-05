@@ -192,6 +192,19 @@ scope unless added later.
   window back and opening the file is a button of its own, so a stray click never runs
   a downloaded program; on Android, nothing a tap opens runs without the system asking
   first.
+- **Choosing the download folder** — an app setting (`downloadDir` in
+  `settings.json`, empty for the default), since the engine already takes a folder
+  with every download and keeps it on the item (`dest_dir`), so downloads already
+  added stay put. `downloadDirProvider` falls back to the default when the picked
+  folder can't be created, and Settings says so. The capture server's folder changes
+  in place (`set_capture_dir`) instead of restarting the server: the old listener
+  closes asynchronously, so a restart could find the port still taken, bind the next
+  one and unpair the extension. The picker is `file_selector_windows` and
+  `file_selector_linux` called through the platform interface, without the app-facing
+  `file_selector`, whose Android, iOS and web halves would ship unused. Android keeps
+  `Download/Shinsoku` for now: the engine writes by path, and the system folder
+  picker hands back a document URI, so a choice there means mapping that URI to a
+  path the app may write, which only works inside shared folders such as Download.
 - **CI/CD** — GitHub Actions. `ci.yml`: version check (Ubuntu), Rust fmt, clippy and
   tests (Ubuntu), Flutter format check, analyze and tests (Windows), a Linux build
   that launches under Xvfb (Ubuntu), and debug APKs of both Android flavors, checking

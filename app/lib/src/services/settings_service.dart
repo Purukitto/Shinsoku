@@ -8,15 +8,16 @@ import '../models/off_peak.dart';
 
 /// User-tunable engine + app settings. Engine-applied values (connections,
 /// simultaneous, download limit, categorize, off-peak hours) are pushed into the Rust
-/// core on load and on change; the rest gate app-side behaviour (clipboard
-/// monitor, notifications, appearance) or are stored for a feature not yet active (upload cap —
-/// there is no seeding/upload path in the engine yet).
+/// core on load and on change; the rest gate app-side behaviour (download folder,
+/// clipboard monitor, notifications, appearance) or are stored for a feature not yet
+/// active (upload cap — there is no seeding/upload path in the engine yet).
 class AppSettings {
   const AppSettings({
     this.maxConnections = 8,
     this.maxSimultaneous = 3,
     this.downloadLimitMbps = 0,
     this.categorize = true,
+    this.downloadDir = '',
     this.clipboardMonitor = true,
     this.notifyWhenDone = true,
     this.uploadCap = true,
@@ -34,6 +35,10 @@ class AppSettings {
   final int maxSimultaneous;
   final int downloadLimitMbps; // 0 = unlimited
   final bool categorize;
+
+  /// Where new downloads go; empty means the platform default (see
+  /// `downloadDirProvider`).
+  final String downloadDir;
   final bool clipboardMonitor;
 
   /// A notification when a download finishes or fails.
@@ -64,6 +69,7 @@ class AppSettings {
     int? maxSimultaneous,
     int? downloadLimitMbps,
     bool? categorize,
+    String? downloadDir,
     bool? clipboardMonitor,
     bool? notifyWhenDone,
     bool? uploadCap,
@@ -80,6 +86,7 @@ class AppSettings {
     maxSimultaneous: maxSimultaneous ?? this.maxSimultaneous,
     downloadLimitMbps: downloadLimitMbps ?? this.downloadLimitMbps,
     categorize: categorize ?? this.categorize,
+    downloadDir: downloadDir ?? this.downloadDir,
     clipboardMonitor: clipboardMonitor ?? this.clipboardMonitor,
     notifyWhenDone: notifyWhenDone ?? this.notifyWhenDone,
     uploadCap: uploadCap ?? this.uploadCap,
@@ -98,6 +105,7 @@ class AppSettings {
     'maxSimultaneous': maxSimultaneous,
     'downloadLimitMbps': downloadLimitMbps,
     'categorize': categorize,
+    'downloadDir': downloadDir,
     'clipboardMonitor': clipboardMonitor,
     'notifyWhenDone': notifyWhenDone,
     'uploadCap': uploadCap,
@@ -119,6 +127,7 @@ class AppSettings {
       maxSimultaneous: m['maxSimultaneous'] as int? ?? d.maxSimultaneous,
       downloadLimitMbps: m['downloadLimitMbps'] as int? ?? d.downloadLimitMbps,
       categorize: m['categorize'] as bool? ?? d.categorize,
+      downloadDir: m['downloadDir'] as String? ?? d.downloadDir,
       clipboardMonitor: m['clipboardMonitor'] as bool? ?? d.clipboardMonitor,
       notifyWhenDone: m['notifyWhenDone'] as bool? ?? d.notifyWhenDone,
       uploadCap: m['uploadCap'] as bool? ?? d.uploadCap,

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,7 +57,15 @@ class DetailScreen extends ConsumerWidget {
     final meta = [
       ['Source', it.host],
       ['File type', it.isHls ? 'HLS stream' : _kindOf(it.fileType)],
-      ['Destination', ref.watch(downloadDirProvider).value ?? '—'],
+      // its own folder: the download folder may have changed since it was added
+      [
+        'Destination',
+        it.path.isNotEmpty
+            ? File(it.path).parent.path
+            : it.folder.isNotEmpty
+            ? it.folder
+            : '—',
+      ],
       if (it.isHls)
         ['Segments', '${it.segmentDone} / ${it.segmentTotal}']
       else

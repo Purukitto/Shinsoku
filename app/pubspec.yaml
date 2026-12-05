@@ -9,6 +9,10 @@ environment:
 
 dependencies:
   dbus: ^0.7.14
+  # the Windows and Linux pickers only, through the platform interface (see docs/decisions.md)
+  file_selector_linux: ^0.9.4
+  file_selector_platform_interface: ^2.7.0
+  file_selector_windows: ^0.9.3
   flutter:
     sdk: flutter
   flutter_local_notifications_linux: ^8.0.1
