@@ -17,6 +17,10 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Pinned, not the newest stable: a new Flutter can break the build on its own
+  # (3.50 raised the Gradle minimum and deprecated package:flutter/material.dart),
+  # and a release must build with what CI tested. Move ci.yml and release.yml together.
+  FLUTTER_VERSION: 3.47.9
 
 jobs:
   versions:
@@ -75,6 +79,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - name: Pub get
@@ -120,6 +125,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - name: Build
@@ -176,6 +182,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
       - name: Build APKs
