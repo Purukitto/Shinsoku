@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../providers/downloads_provider.dart';
 import '../widgets/download_row.dart';
 import '../widgets/speed_hero.dart';

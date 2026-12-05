@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart' show ThemeMode;
 
 import '../rust/api.dart' as rust;
 import '../services/settings_service.dart';
