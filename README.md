@@ -237,7 +237,7 @@ Five things are worth stating plainly:
 
 | Tool | Version | Notes |
 | --- | --- | --- |
-| [Flutter SDK](https://docs.flutter.dev/get-started/install) | stable, Dart 3.12+ | `flutter config --enable-windows-desktop` |
+| [Flutter SDK](https://docs.flutter.dev/get-started/install) | 3.50.2, the version CI builds with | `flutter config --enable-windows-desktop` |
 | [Rust](https://rustup.rs) | stable | `cargo` must be on `PATH` or in `~/.cargo/bin` |
 | Visual Studio 2022 | — | the **Desktop development with C++** workload |
 | Android SDK and NDK | — | Android only; Gradle installs the NDK version Flutter asks for |
