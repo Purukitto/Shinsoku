@@ -11,9 +11,27 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- **Choose your download folder** on Windows and Linux, in **Settings → Files →
+  Download folder**. New downloads, including ones caught from the browser, go to the
+  folder you pick; ones already added stay where they are. **Use default** goes back
+  to your Downloads folder. If the folder can't be opened, for example on a drive
+  that's been unplugged, downloads go to the default and Settings says so.
+
+### Changed
+
+- A download's page shows the folder that file is saved in, category subfolder
+  included, rather than the download folder in general.
+
 ### Fixed
 
 - The Windows zip carried `notices.lib`, a build file the app doesn't use.
+
+### Known limitations
+
+- On Android, downloads still go to **Download/Shinsoku**. Settings shows the folder
+  but can't change it yet.
 
 ## [0.2.1] - 2026-11-03
 

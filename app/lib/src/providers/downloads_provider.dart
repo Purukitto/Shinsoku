@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models/download_item.dart';
 import '../rust/api.dart' as rust;
 import '../rust/engine/download.dart' as rd;
+import 'settings_provider.dart';
 
 /// Single engine instance. Requires `RustLib.init()` (see main). Overridden in
 /// `main()` with the persistent store path; this fallback runs in-memory.
@@ -15,9 +16,22 @@ final engineProvider = Provider<rust.ShinsokuEngine>((ref) => rust.createEngine(
 /// Android side of storage (see `MainActivity.kt`).
 const _storage = MethodChannel('shinsoku/storage');
 
+/// Where new downloads go: the folder picked in Settings, else the default.
+final downloadDirProvider = FutureProvider<String>((ref) async {
+  final picked = ref.watch(settingsProvider.select((s) => s.downloadDir));
+  if (picked.isNotEmpty) {
+    try {
+      return (await Directory(picked).create(recursive: true)).path;
+    } catch (_) {
+      /* gone or read-only, like an unplugged drive: use the default instead */
+    }
+  }
+  return ref.watch(defaultDownloadDirProvider.future);
+});
+
 /// Default dest: a Shinsoku folder in the shared Download folder on Android, the
 /// OS Downloads dir on desktop, else app documents.
-final downloadDirProvider = FutureProvider<String>((ref) async {
+final defaultDownloadDirProvider = FutureProvider<String>((ref) async {
   if (Platform.isAndroid) {
     try {
       final root = await _storage.invokeMethod<String>('downloadsDir');
@@ -79,6 +93,7 @@ DownloadItem _map(rd.DownloadItem r) => DownloadItem(
   name: r.filename,
   url: r.url,
   path: r.destPath,
+  folder: r.destDir,
   referrer: _header(r.headers, 'referer'),
   host: r.host,
   fileType: _fileType(r.fileType),

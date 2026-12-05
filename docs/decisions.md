@@ -192,6 +192,19 @@ scope unless added later.
   window back and opening the file is a button of its own, so a stray click never runs
   a downloaded program; on Android, nothing a tap opens runs without the system asking
   first.
+- **Choosing the download folder** — an app setting (`downloadDir` in
+  `settings.json`, empty for the default), since the engine already takes a folder
+  with every download and keeps it on the item (`dest_dir`), so downloads already
+  added stay put. `downloadDirProvider` falls back to the default when the picked
+  folder can't be created, and Settings says so. The capture server's folder changes
+  in place (`set_capture_dir`) instead of restarting the server: the old listener
+  closes asynchronously, so a restart could find the port still taken, bind the next
+  one and unpair the extension. The picker is `file_selector_windows` and
+  `file_selector_linux` called through the platform interface, without the app-facing
+  `file_selector`, whose Android, iOS and web halves would ship unused. Android keeps
+  `Download/Shinsoku` for now: the engine writes by path, and the system folder
+  picker hands back a document URI, so a choice there means mapping that URI to a
+  path the app may write, which only works inside shared folders such as Download.
 - **CI/CD** — GitHub Actions. `ci.yml`: version check (Ubuntu), Rust fmt, clippy and
   tests (Ubuntu), Flutter format check, analyze and tests (Windows), a Linux build
   that launches under Xvfb (Ubuntu), and debug APKs of both Android flavors, checking
@@ -202,6 +215,10 @@ scope unless added later.
   artifact; then it adds a Linux x64 tarball. The Linux build, in CI and in the
   release, runs on a pinned Ubuntu 24.04 image rather than `ubuntu-latest`: the
   image's glibc is the oldest one the build runs on, and the release notes name it.
+  Flutter is pinned too (`FLUTTER_VERSION` in both workflows) rather than following
+  the newest stable: Flutter 3.50 broke the build without a change here, by raising
+  the Gradle minimum and deprecating `package:flutter/material.dart`. Moving to a new
+  Flutter is a change of its own, made in both workflows at once.
   A distribution package (AppImage, Flatpak or `.deb`) is still to choose.
 - **Store builds** — two Android flavors from one codebase. `foss` is what GitHub
   releases, F-Droid and source builds ship: no Google code at all, which F-Droid

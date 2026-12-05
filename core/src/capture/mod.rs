@@ -10,7 +10,7 @@
 use std::io;
 use std::net::{Ipv4Addr, TcpListener as StdListener};
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -34,8 +34,18 @@ const CAPTURE_CONNECTIONS: u8 = 32;
 struct AppState {
     manager: QueueManager,
     token: Arc<String>,
-    dest_dir: Arc<String>,
+    dest_dir: Arc<RwLock<String>>,
     stats: Arc<CaptureStats>,
+}
+
+impl AppState {
+    fn dest_dir(&self) -> String {
+        // a poisoned lock still holds a whole String
+        self.dest_dir
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
 }
 
 /// Activity the app surfaces so the UI can show a real "browser connected"
@@ -113,11 +123,19 @@ pub struct CaptureHandle {
     cancel: CancellationToken,
     pub port: u16,
     stats: Arc<CaptureStats>,
+    dest_dir: Arc<RwLock<String>>,
 }
 
 impl CaptureHandle {
     pub fn stop(&self) {
         self.cancel.cancel();
+    }
+
+    /// Where the next captured download goes. Changing it in place keeps the
+    /// port: a restart could lose it to the old listener, which closes
+    /// asynchronously, and unpair the extension.
+    pub fn set_dest_dir(&self, dir: String) {
+        *self.dest_dir.write().unwrap_or_else(|e| e.into_inner()) = dir;
     }
 
     /// (last authenticated-request epoch ms, total captures). last_seen is 0
@@ -146,10 +164,11 @@ pub fn start(
     std_listener.set_nonblocking(true)?;
 
     let stats = Arc::new(CaptureStats::default());
+    let dest_dir = Arc::new(RwLock::new(dest_dir));
     let state = AppState {
         manager: manager.clone(),
         token: Arc::new(token),
-        dest_dir: Arc::new(dest_dir),
+        dest_dir: dest_dir.clone(),
         stats: stats.clone(),
     };
     let app = Router::new()
@@ -174,6 +193,7 @@ pub fn start(
         cancel,
         port: bound,
         stats,
+        dest_dir,
     })
 }
 
@@ -232,14 +252,9 @@ async fn add(
         return Ok(refreshed(&state, r));
     }
     let conns = state.manager.default_connections().min(CAPTURE_CONNECTIONS);
-    let id = state.manager.add(
-        req.url,
-        (*state.dest_dir).clone(),
-        conns,
-        hdrs,
-        req.checksum,
-        false,
-    );
+    let id = state
+        .manager
+        .add(req.url, state.dest_dir(), conns, hdrs, req.checksum, false);
     state.stats.record_capture();
     Ok(Json(AddResp {
         id,
@@ -267,7 +282,7 @@ async fn add_stream(
     }
     let id = state
         .manager
-        .add_hls(req.url, (*state.dest_dir).clone(), hdrs, req.title, false);
+        .add_hls(req.url, state.dest_dir(), hdrs, req.title, false);
     state.stats.record_capture();
     Ok(Json(AddResp {
         id,
@@ -370,5 +385,27 @@ mod tests {
         let id = body["id"].as_str().unwrap();
         assert!(!id.is_empty());
         assert!(manager.get(id).is_some(), "captured download not in queue");
+    }
+
+    #[tokio::test]
+    async fn set_dest_dir_moves_later_captures() {
+        let manager = QueueManager::new();
+        let handle = start(manager.clone(), tmp_dir(), 0, "secret".into()).unwrap();
+        let moved = std::env::temp_dir()
+            .join("shinsoku-capture-moved")
+            .to_string_lossy()
+            .to_string();
+        handle.set_dest_dir(moved.clone());
+
+        let resp = reqwest::Client::new()
+            .post(format!("http://127.0.0.1:{}/api/add", handle.port))
+            .header("X-Shinsoku-Token", "secret")
+            .json(&serde_json::json!({ "url": "http://example.invalid/file.bin" }))
+            .send()
+            .await
+            .unwrap();
+        let body: serde_json::Value = resp.json().await.unwrap();
+        let item = manager.get(body["id"].as_str().unwrap()).unwrap();
+        assert_eq!(item.dest_dir, moved);
     }
 }

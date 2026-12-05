@@ -151,6 +151,11 @@ int startCaptureServer({
   destDir: destDir,
 );
 
+/// Send later captured downloads to `dest_dir`, keeping the server and its port.
+/// Does nothing while the server is stopped; the next start takes a folder.
+void setCaptureDir({required ShinsokuEngine engine, required String destDir}) =>
+    RustLib.instance.api.crateApiSetCaptureDir(engine: engine, destDir: destDir);
+
 void stopCaptureServer({required ShinsokuEngine engine}) =>
     RustLib.instance.api.crateApiStopCaptureServer(engine: engine);
 

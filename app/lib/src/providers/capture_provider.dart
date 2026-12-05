@@ -43,6 +43,12 @@ class CaptureState {
 class CaptureNotifier extends Notifier<CaptureState> {
   @override
   CaptureState build() {
+    // A new download folder applies to the next capture, keeping the server's port.
+    ref.listen(downloadDirProvider, (_, next) {
+      if (next case AsyncData(:final value) when state.running) {
+        rust.setCaptureDir(engine: ref.read(engineProvider), destDir: value);
+      }
+    });
     Future.microtask(_init);
     return CaptureState.empty;
   }

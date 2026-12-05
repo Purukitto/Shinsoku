@@ -90,6 +90,9 @@ class SettingsNotifier extends Notifier<AppSettings> {
     _set(state.copyWith(categorize: on));
   }
 
+  /// Empty [path] goes back to the platform default. Only new downloads move.
+  void setDownloadDir(String path) => _set(state.copyWith(downloadDir: path));
+
   void setClipboardMonitor(bool on) => _set(state.copyWith(clipboardMonitor: on));
 
   void setNotifyWhenDone(bool on) => _set(state.copyWith(notifyWhenDone: on));

@@ -285,6 +285,15 @@ pub fn start_capture_server(
     }
 }
 
+/// Send later captured downloads to `dest_dir`, keeping the server and its port.
+/// Does nothing while the server is stopped; the next start takes a folder.
+#[frb(sync)]
+pub fn set_capture_dir(engine: &ShinsokuEngine, dest_dir: String) {
+    if let Some(h) = engine.capture.lock().unwrap().as_ref() {
+        h.set_dest_dir(dest_dir);
+    }
+}
+
 #[frb(sync)]
 pub fn stop_capture_server(engine: &ShinsokuEngine) {
     *engine.capture.lock().unwrap() = None;
