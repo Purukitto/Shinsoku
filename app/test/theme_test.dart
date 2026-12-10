@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shinsoku/src/services/settings_service.dart';
 import 'package:shinsoku/src/theme/app_theme.dart';
 import 'package:shinsoku/src/theme/colors.dart';

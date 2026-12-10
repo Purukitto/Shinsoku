@@ -20,9 +20,10 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   # Pinned, not the newest stable: a new Flutter can break the build on its own
-  # (3.50 raised the Gradle minimum and deprecated package:flutter/material.dart),
-  # and a release must build with what CI tested. Move ci.yml and release.yml together.
-  FLUTTER_VERSION: 3.47.9
+  # (3.50 raised the Android Gradle, AGP and Kotlin minimums and moved Material out
+  # to the material_ui package), and a release must build with what CI tested.
+  # Move ci.yml and release.yml together.
+  FLUTTER_VERSION: 3.50.2
 
 jobs:
   windows:

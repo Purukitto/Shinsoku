@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../models/download_item.dart';
 import '../../../models/format.dart';
 import '../../widgets/pill.dart';

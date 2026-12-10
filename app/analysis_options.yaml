@@ -9,6 +9,14 @@
 # packages, and plugins designed to encourage good coding practices.
 include: package:flutter_lints/flutter.yaml
 
+# Flutter 3.50's `pub get` adds these if they are missing.
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - windows/**
+    - linux/**
+
 # Must match `dart_format_line_length` in flutter_rust_bridge.yaml.
 formatter:
   page_width: 100

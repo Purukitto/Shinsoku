@@ -215,9 +215,10 @@ scope unless added later.
   artifact; then it adds a Linux x64 tarball. The Linux build, in CI and in the
   release, runs on a pinned Ubuntu 24.04 image rather than `ubuntu-latest`: the
   image's glibc is the oldest one the build runs on, and the release notes name it.
-  Flutter is pinned too (`FLUTTER_VERSION` in both workflows) rather than following
-  the newest stable: Flutter 3.50 broke the build without a change here, by raising
-  the Gradle minimum and deprecating `package:flutter/material.dart`. Moving to a new
+  Flutter is pinned too (`FLUTTER_VERSION` in both workflows, now 3.50.2) rather
+  than following the newest stable: 3.50 broke the build without a change here, by
+  raising the Android Gradle, AGP and Kotlin minimums and deprecating
+  `package:flutter/material.dart` for the `material_ui` package. Moving to a new
   Flutter is a change of its own, made in both workflows at once.
   A distribution package (AppImage, Flatpak or `.deb`) is still to choose.
 - **Store builds** — two Android flavors from one codebase. `foss` is what GitHub
