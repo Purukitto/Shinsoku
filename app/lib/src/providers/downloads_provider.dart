@@ -187,6 +187,8 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       completedDownloads.insert(
         0,
         CompletedDownload(
+          id: it.id,
+          url: it.url,
           name: it.name,
           path: it.path,
           host: it.host,
@@ -254,6 +256,15 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
   void remove(String id) {
     rust.removeDownload(engine: ref.read(engineProvider), id: id);
     state = state.where((i) => i.id != id).toList();
+  }
+
+  /// Drops a finished download from the list and the engine's history; the
+  /// file stays where it is.
+  void removeCompleted(String id) {
+    if (id.isEmpty) return;
+    remove(id);
+    completedDownloads.removeWhere((d) => d.id == id);
+    _recordedComplete.remove(id);
   }
 
   /// Run [id] only during off-peak hours, or (`on == false`) as soon as a slot

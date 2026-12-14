@@ -23,6 +23,8 @@ the entry is marked **Breaking** under **Changed**.
   dragged onto the page, since they only take extensions from their store otherwise.
   The extension's folder lives with Shinsoku's data, so updating the app updates it
   the next time the browser starts.
+- **More** (⋯) on a finished download now opens a menu: **Open**, **Show in folder**,
+  **Copy link**, **Download again** and **Remove from list**, which keeps the file.
 
 ### Changed
 

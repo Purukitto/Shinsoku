@@ -158,6 +158,9 @@ class DownloadItem {
 }
 
 class CompletedDownload {
+  /// The engine's id; empty for mock data.
+  final String id;
+  final String url;
   final String name;
   final String path;
   final String host;
@@ -167,6 +170,8 @@ class CompletedDownload {
   final DateTime completedAt;
 
   const CompletedDownload({
+    this.id = '',
+    this.url = '',
     required this.name,
     this.path = '',
     required this.host,

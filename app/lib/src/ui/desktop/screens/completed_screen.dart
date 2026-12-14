@@ -1,8 +1,11 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../models/download_item.dart';
 import '../../../models/format.dart';
 import '../../../platform.dart';
 import '../../../providers/downloads_provider.dart';
+import '../../../providers/settings_provider.dart';
 import '../../../services/file_actions.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/text_styles.dart';
@@ -11,14 +14,14 @@ import '../../widgets/s_btn.dart';
 import '../../widgets/segmented_control.dart';
 import '../../widgets/pill.dart';
 
-class CompletedScreen extends StatefulWidget {
+class CompletedScreen extends ConsumerStatefulWidget {
   const CompletedScreen({super.key});
 
   @override
-  State<CompletedScreen> createState() => _CompletedScreenState();
+  ConsumerState<CompletedScreen> createState() => _CompletedScreenState();
 }
 
-class _CompletedScreenState extends State<CompletedScreen> {
+class _CompletedScreenState extends ConsumerState<CompletedScreen> {
   String _view = 'list';
 
   @override
@@ -122,7 +125,7 @@ class _CompletedScreenState extends State<CompletedScreen> {
                     tooltip: 'Show in folder',
                     onPressed: () => FileActions.showInFolder(d.path),
                   ),
-                  SIconBtn(icon: Icons.more_horiz_rounded, size: 32, tooltip: 'More'),
+                  _MoreButton(size: 32, onSelected: (a) => _act(a, d)),
                 ],
               ],
             ),
@@ -159,7 +162,7 @@ class _CompletedScreenState extends State<CompletedScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   ExtChip(name: d.name, type: d.fileType, size: 48, radius: 13),
-                  SIconBtn(icon: Icons.more_horiz_rounded, size: 30),
+                  _MoreButton(size: 30, onSelected: (a) => _act(a, d)),
                 ],
               ),
               const SizedBox(height: 16),
@@ -175,5 +178,88 @@ class _CompletedScreenState extends State<CompletedScreen> {
         );
       },
     );
+  }
+
+  void _act(_Action a, CompletedDownload d) {
+    switch (a) {
+      case _Action.open:
+        FileActions.open(d.path);
+      case _Action.showInFolder:
+        FileActions.showInFolder(d.path);
+      case _Action.copyLink:
+        Clipboard.setData(ClipboardData(text: d.url));
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(const SnackBar(content: Text('Link copied')));
+      case _Action.downloadAgain:
+        ref
+            .read(downloadsProvider.notifier)
+            .add(url: d.url, connections: ref.read(settingsProvider).maxConnections);
+      case _Action.remove:
+        ref.read(downloadsProvider.notifier).removeCompleted(d.id);
+        setState(() {});
+    }
+  }
+}
+
+enum _Action { open, showInFolder, copyLink, downloadAgain, remove }
+
+/// The ⋯ on a finished download.
+class _MoreButton extends StatelessWidget {
+  const _MoreButton({required this.size, required this.onSelected});
+
+  final double size;
+  final ValueChanged<_Action> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SIconBtn(
+      icon: Icons.more_horiz_rounded,
+      size: size,
+      tooltip: 'More',
+      onPressed: () => _show(context),
+    );
+  }
+
+  Future<void> _show(BuildContext context) async {
+    final c = context.colors;
+    final box = context.findRenderObject()! as RenderBox;
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final at = box.localToGlobal(Offset(0, box.size.height + 4), ancestor: overlay);
+    PopupMenuItem<_Action> item(_Action a, IconData icon, String label, {Color? color}) =>
+        PopupMenuItem(
+          value: a,
+          height: 36,
+          child: Row(
+            children: [
+              Icon(icon, size: 16, color: color ?? c.mid),
+              const SizedBox(width: 10),
+              Text(label, style: c.text.uiBase(color: color ?? c.hi).copyWith(fontSize: 13)),
+            ],
+          ),
+        );
+    final picked = await showMenu<_Action>(
+      context: context,
+      position: RelativeRect.fromRect(at & box.size, Offset.zero & overlay.size),
+      color: c.bg2,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: c.line),
+      ),
+      items: [
+        item(_Action.open, Icons.open_in_new_rounded, 'Open'),
+        item(_Action.showInFolder, Icons.folder_open_rounded, 'Show in folder'),
+        item(_Action.copyLink, Icons.link_rounded, 'Copy link'),
+        item(_Action.downloadAgain, Icons.download_rounded, 'Download again'),
+        const PopupMenuDivider(height: 8),
+        item(
+          _Action.remove,
+          Icons.remove_circle_outline_rounded,
+          'Remove from list',
+          color: c.danger,
+        ),
+      ],
+    );
+    if (picked != null) onSelected(picked);
   }
 }

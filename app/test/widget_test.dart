@@ -16,6 +16,7 @@ import 'package:shinsoku/src/services/autostart_service.dart';
 import 'package:shinsoku/src/services/extension_installer.dart';
 import 'package:shinsoku/src/services/settings_service.dart';
 import 'package:shinsoku/src/services/version_service.dart';
+import 'package:shinsoku/src/ui/desktop/screens/completed_screen.dart';
 import 'package:shinsoku/src/ui/desktop/screens/detail_screen.dart';
 import 'package:shinsoku/src/ui/desktop/screens/settings_screen.dart';
 import 'package:shinsoku/src/ui/desktop/widgets/download_row.dart';
@@ -53,6 +54,14 @@ class _FakeDownloads extends DownloadsNotifier {
 
   @override
   void awaitLink(String? id) => awaited.add(id);
+
+  final List<String> removedCompleted = [];
+
+  @override
+  void removeCompleted(String id) {
+    removedCompleted.add(id);
+    completedDownloads.removeWhere((d) => d.id == id);
+  }
 
   @override
   void setScheduled(String id, bool on) => scheduled.add((id, on));
@@ -688,6 +697,44 @@ void main() {
     expect(find.textContaining('Add to'), findsNothing);
     expect(find.text('Release page'), findsOneWidget);
   }, skip: !isDesktop);
+
+  testWidgets('the More menu on a finished download removes it from the list', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(completedDownloads.clear);
+    completedDownloads
+      ..clear()
+      ..add(
+        CompletedDownload(
+          id: 'done',
+          url: 'https://example.com/a.zip',
+          name: 'a.zip',
+          host: 'example.com',
+          fileType: FileType.archive,
+          totalBytes: 1024,
+          avgSpeedBps: 512,
+          completedAt: DateTime.now(),
+        ),
+      );
+    final downloads = _FakeDownloads(const []);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [downloadsProvider.overrideWith(() => downloads)],
+        child: const MaterialApp(home: Scaffold(body: CompletedScreen())),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy link'), findsOneWidget);
+    expect(find.text('Download again'), findsOneWidget);
+
+    await tester.tap(find.text('Remove from list'));
+    await tester.pumpAndSettle();
+    expect(downloads.removedCompleted, ['done']);
+    expect(find.text('a.zip'), findsNothing);
+  });
 }
 
 Future<void> _pumpCaptureSettings(WidgetTester tester, List<Browser> browsers) async {
