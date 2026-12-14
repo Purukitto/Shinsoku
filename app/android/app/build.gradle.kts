@@ -41,6 +41,13 @@ android {
         versionName = flutter.versionName
     }
 
+    // Release builds run lint over every plugin's sources first, and the lint
+    // bundled with this Flutter's Android Gradle plugin crashes on url_launcher's
+    // Javadoc (NoSuchMethodError in JavaDocParser). Lint is not a release gate here.
+    lint {
+        checkReleaseBuilds = false
+    }
+
     signingConfigs {
         if (releaseKeystore != null) {
             create("release") {
