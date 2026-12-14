@@ -33,6 +33,11 @@ the entry is marked **Breaking** under **Changed**.
   Shinsoku it is there when the browser starts, so Settings shows it as connected
   before the first download.
 
+### Fixed
+
+- Finished downloads showed an average speed of 0 KB/s after Shinsoku restarted. It is
+  now the file's size over the time it took.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added

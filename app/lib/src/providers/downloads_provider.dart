@@ -184,6 +184,9 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
 
   void _recordComplete(DownloadItem it) {
     if (_recordedComplete.add(it.id)) {
+      final done = it.completedAt ?? DateTime.now();
+      final ms = done.difference(it.addedAt).inMilliseconds;
+      // the peak isn't stored, so it reads 0 after a restart
       completedDownloads.insert(
         0,
         CompletedDownload(
@@ -194,8 +197,8 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
           host: it.host,
           fileType: it.fileType,
           totalBytes: it.totalBytes,
-          avgSpeedBps: it.peakBps,
-          completedAt: it.completedAt ?? DateTime.now(),
+          avgSpeedBps: ms > 0 ? it.totalBytes * 1000 ~/ ms : it.peakBps,
+          completedAt: done,
         ),
       );
     }
