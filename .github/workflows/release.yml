@@ -62,8 +62,35 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
+      # Firefox and its forks keep only signed add-ons. With the AMO API keys set,
+      # sign this version for self-distribution (unlisted: never shown on the
+      # add-ons site), so the app and the release page install it in one click.
+      # AMO signs a version once, so a rebuild of a tag reuses the draft's copy.
+      # Before the build: CMake bundles it beside the exe.
+      - name: Sign the Firefox extension
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          $out = 'extension/dist/shinsoku-capture.xpi'
+          New-Item -ItemType Directory -Path extension/dist -Force | Out-Null
+          gh release download '${{ steps.version.outputs.tag }}' --pattern '*-firefox.xpi' --output $out --repo $env:GITHUB_REPOSITORY 2>$null
+          if (Test-Path $out) { Write-Host 'Reusing the signed copy from the draft release'; exit 0 }
+          if (-not $env:AMO_JWT_ISSUER -or -not $env:AMO_JWT_SECRET) {
+            Write-Host '::warning::AMO_JWT_ISSUER and AMO_JWT_SECRET are not set, so Firefox gets the unsigned zip only.'
+            exit 0
+          }
+          ./extension/build.ps1
+          npx --yes web-ext@8 sign --channel unlisted --source-dir extension/dist/firefox --artifacts-dir extension/dist/signed --api-key $env:AMO_JWT_ISSUER --api-secret $env:AMO_JWT_SECRET
+          if ($LASTEXITCODE -ne 0) { throw 'web-ext sign failed' }
+          $xpi = Get-ChildItem extension/dist/signed -Filter *.xpi | Select-Object -First 1
+          if (-not $xpi) { throw 'web-ext sign produced no .xpi' }
+          Move-Item $xpi.FullName $out -Force
+
       # CMake runs `cargo build --release` on core/ and installs shinsoku_core.dll
-      # beside the exe.
+      # beside the exe, and the extension in extension/.
       - name: Build
         working-directory: app
         run: |
@@ -77,7 +104,8 @@ jobs:
         shell: pwsh
         run: |
           $rel = 'app/build/windows/x64/runner/Release'
-          $missing = 'shinsoku.exe', 'shinsoku_core.dll', 'flutter_windows.dll', 'data/app.so' |
+          $missing = 'shinsoku.exe', 'shinsoku_core.dll', 'flutter_windows.dll', 'data/app.so',
+            'extension/chromium/manifest.json', 'extension/firefox/manifest.json' |
             Where-Object { -not (Test-Path (Join-Path $rel $_)) }
           if ($missing) { throw "Release build is missing: $($missing -join ', ')" }
           Get-ChildItem $rel -File | Select-Object Name, Length
@@ -99,6 +127,9 @@ jobs:
           foreach ($browser in 'chromium', 'firefox') {
             Copy-Item "extension/dist/$browser.zip" "artifacts/Shinsoku-Capture-${{ steps.version.outputs.version }}-$browser.zip"
           }
+          if (Test-Path extension/dist/shinsoku-capture.xpi) {
+            Copy-Item extension/dist/shinsoku-capture.xpi "artifacts/Shinsoku-Capture-${{ steps.version.outputs.version }}-firefox.xpi"
+          }
 
       - name: Checksums
         shell: pwsh
@@ -114,6 +145,9 @@ jobs:
           $v = '${{ steps.version.outputs.version }}'
           $tag = '${{ steps.version.outputs.tag }}'
           $notes = Get-Content release-notes.md -Raw
+          $xpi = if (Test-Path "artifacts/Shinsoku-Capture-$v-firefox.xpi") {
+            "| ``Shinsoku-Capture-$v-firefox.xpi`` | Browser extension for Firefox and Zen, signed. Open it in the browser to add it. |`n"
+          } else { '' }
           $body = @"
           $notes
 
@@ -129,8 +163,11 @@ jobs:
           | ``Shinsoku-$v-android-x86_64.apk`` | The Android app, for emulators and Chromebooks. |
           | ``Shinsoku-$v-linux-x64.tar.gz`` | The Linux app. Unpack anywhere and run ``shinsoku``. |
           | ``Shinsoku-Capture-$v-chromium.zip`` | Browser extension for Chrome, Edge and Brave. |
-          | ``Shinsoku-Capture-$v-firefox.zip`` | Browser extension for Firefox. |
-          | ``SHA256SUMS.txt`` | Checksums for the files above. |
+          | ``Shinsoku-Capture-$v-firefox.zip`` | Browser extension for Firefox, unpacked. |
+          $xpi| ``SHA256SUMS.txt`` | Checksums for the files above. |
+
+          On Windows and Linux the app adds the extension for you: **Settings → Capture →
+          Add to** *your browser*. It pairs itself, with no code to paste.
 
           Windows 10 or 11, x64. The binaries are unsigned, so SmartScreen warns on first
           launch. Updating from an earlier version: quit Shinsoku and replace its folder;
@@ -166,7 +203,7 @@ jobs:
           body_path: release-body.md
           fail_on_unmatched_files: true
           files: |
-            artifacts/*.zip
+            artifacts/Shinsoku-*
             artifacts/SHA256SUMS.txt
 
   # After Windows, because it adds to the draft that job opens.
@@ -318,8 +355,18 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
+      # The Windows job's signed Firefox extension, for CMake to bundle the same way.
+      - name: Fetch the signed Firefox extension
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p ../extension/dist
+          gh release download "$TAG" --pattern '*-firefox.xpi' \
+            --output ../extension/dist/shinsoku-capture.xpi --repo "$GITHUB_REPOSITORY" ||
+            echo "No signed Firefox extension in the draft; bundling the unpacked one only."
+
       # CMake runs `cargo build --release` on core/ and installs libshinsoku_core.so
-      # in the bundle's lib/.
+      # in the bundle's lib/, and the extension in extension/.
       - name: Build
         run: |
           flutter pub get
@@ -329,7 +376,8 @@ jobs:
       - name: Verify build output
         working-directory: app/build/linux/x64/release/bundle
         run: |
-          for f in shinsoku lib/libshinsoku_core.so lib/libflutter_linux_gtk.so lib/libapp.so data/icudtl.dat; do
+          for f in shinsoku lib/libshinsoku_core.so lib/libflutter_linux_gtk.so lib/libapp.so data/icudtl.dat \
+            extension/chromium/manifest.json extension/firefox/manifest.json; do
             if [ ! -e "$f" ]; then
               echo "::error::Release bundle is missing $f"
               exit 1

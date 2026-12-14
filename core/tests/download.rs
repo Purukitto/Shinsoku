@@ -20,7 +20,7 @@ use shinsoku_core::engine::orchestrator::{fetch_plan, run_segments, Plan};
 use shinsoku_core::engine::retry::{describe, FetchError, Retry, RetryPolicy};
 use shinsoku_core::engine::throttle::RateLimiter;
 use shinsoku_core::protocols::http::{build_client, build_headers};
-use shinsoku_core::queue::manager::{QueueManager, EVERY_DAY};
+use shinsoku_core::queue::manager::{QueueManager, EVERY_DAY, MAX_CONNECTIONS};
 use shinsoku_core::storage::assembler::{finalize, temp_path};
 use shinsoku_core::storage::partial::prepare_destination;
 use shinsoku_core::storage::store;
@@ -46,6 +46,8 @@ enum Fault {
     IgnoreRange,
     /// Answer the range, but report the file as this many bytes long.
     ClaimTotal(usize),
+    /// Answer 200 with a small web page, as an expired signed link does.
+    Page,
 }
 
 /// Picks a GET's fault from the start of the range it asked for.
@@ -101,6 +103,17 @@ async fn serve_faulty(data: Arc<Vec<u8>>, fault: FaultFn) -> (SocketAddr, Arc<At
                     fault(range.map_or(0, |r| r.0))
                 };
 
+                if let Fault::Page = fault {
+                    let page = b"<html>This link has expired</html>";
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n",
+                        page.len()
+                    );
+                    let _ = sock.write_all(head.as_bytes()).await;
+                    let _ = sock.write_all(page).await;
+                    return;
+                }
                 if let Fault::Status(code) = fault {
                     let head = format!(
                         "HTTP/1.1 {code} Fault\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -954,7 +967,7 @@ async fn ignored_range_fails_instead_of_corrupting() {
     let err = job.run(&retry).await.unwrap_err();
     assert!(matches!(
         err.downcast_ref::<FetchError>(),
-        Some(FetchError::RangeIgnored)
+        Some(FetchError::LinkExpired)
     ));
     assert_eq!(retry.count.load(Ordering::Relaxed), 0);
     let len = tokio::fs::metadata(&job.temp).await.unwrap().len();
@@ -1087,6 +1100,61 @@ async fn refused_at_once(manager: &QueueManager, dir: &Path) -> String {
     );
     assert_eq!(wait_done(manager, &id).await, DownloadStatus::Error);
     id
+}
+
+/// Starting the download again in the browser carries on one stopped on an
+/// expired link, matched by name, and leaves other stopped downloads alone.
+/// The first part's request comes back as a web page: the link expired, and
+/// the file is left as it was rather than restarted from that page.
+#[tokio::test]
+async fn page_instead_of_the_file_means_the_link_expired() {
+    let data = Arc::new(make_data(400_000));
+    // the plan's probe gets the file; every part after it, a page
+    let probed = Arc::new(AtomicUsize::new(0));
+    let fault = move |_| match probed.fetch_add(1, Ordering::SeqCst) {
+        0 => Fault::None,
+        _ => Fault::Page,
+    };
+    let (addr, _) = serve_faulty(data.clone(), Arc::new(fault)).await;
+    let job = Job::new(addr, 4, "page").await;
+    let err = job.run(&fast_retry(3)).await.unwrap_err();
+    assert!(matches!(
+        err.downcast_ref::<FetchError>(),
+        Some(FetchError::LinkExpired)
+    ));
+    assert!(shinsoku_core::engine::retry::needs_new_link(&err));
+    job.discard().await;
+}
+
+#[tokio::test]
+async fn caught_link_carries_on_a_download_whose_link_expired() {
+    let data = Arc::new(make_data(200_000));
+    let fresh = serve(data.clone()).await;
+    let (manager, dir) = refresh_manager("expired");
+    let expired = refused_at_once(&manager, &dir).await;
+    assert!(manager.get(&expired).unwrap().link_expired);
+    let dropped = stopped_partway(&manager, &dir, data.clone()).await;
+    assert!(!manager.get(&dropped).unwrap().link_expired);
+
+    let url = format!("http://{fresh}/dl?token=abc");
+    let other = manager
+        .take_for_expired(url.clone(), Some("unrelated.zip".into()), vec![])
+        .await;
+    assert_eq!(other, None);
+
+    let taken = manager
+        .take_for_expired(url.clone(), Some("BLOB (1).bin".into()), vec![])
+        .await;
+    assert_eq!(taken.as_deref(), Some(expired.as_str()));
+    assert_eq!(
+        wait_done(&manager, &expired).await,
+        DownloadStatus::Completed
+    );
+    let it = manager.get(&expired).unwrap();
+    assert!(!it.link_expired);
+    assert!(tokio::fs::read(&it.dest_path).await.unwrap() == *data);
+    assert_eq!(manager.get(&dropped).unwrap().status, DownloadStatus::Error);
+    let _ = tokio::fs::remove_dir_all(&dir).await;
 }
 
 #[tokio::test]
@@ -1258,6 +1326,7 @@ async fn captured_link_goes_to_the_waiting_download() {
         dir.to_string_lossy().to_string(),
         0,
         "t".into(),
+        vec![],
     )
     .unwrap();
 
@@ -1287,6 +1356,7 @@ async fn waiting_download_refuses_a_different_file() {
         dir.to_string_lossy().to_string(),
         0,
         "t".into(),
+        vec![],
     )
     .unwrap();
     let other = format!("http://{other}/blob.bin");
@@ -1547,4 +1617,19 @@ async fn interrupted_scheduled_download_waits_after_restart() {
         DownloadStatus::Paused
     );
     let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+#[tokio::test]
+async fn per_download_connections_can_pass_the_default() {
+    let manager = QueueManager::new();
+    manager.set_max_connections(8);
+    let dir = tmp_dir("connections").to_string_lossy().to_string();
+    let add = |name: &str, n: u8| {
+        let url = format!("http://example.invalid/{name}");
+        manager.add(url, dir.clone(), n, vec![], None, false)
+    };
+    let (more, fewer, silly) = (add("a.bin", 16), add("b.bin", 2), add("c.bin", 200));
+    assert_eq!(manager.get(&more).unwrap().connections, 16);
+    assert_eq!(manager.get(&fewer).unwrap().connections, 2);
+    assert_eq!(manager.get(&silly).unwrap().connections, MAX_CONNECTIONS);
 }

@@ -95,7 +95,8 @@ Grab the build from the [latest release](https://github.com/Purukitto/Shinsoku/r
 | `Shinsoku-x.y.z-android-arm64-v8a.apk` | The Android app, for almost every phone. `armeabi-v7a` is for older 32-bit phones and `x86_64` for emulators and Chromebooks. |
 | `Shinsoku-x.y.z-linux-x64.tar.gz` | The Linux app. Unpack anywhere and run `shinsoku`. |
 | `Shinsoku-Capture-x.y.z-chromium.zip` | Browser extension for Chrome, Edge and Brave. |
-| `Shinsoku-Capture-x.y.z-firefox.zip` | Browser extension for Firefox. |
+| `Shinsoku-Capture-x.y.z-firefox.zip` | Browser extension for Firefox, unpacked. |
+| `Shinsoku-Capture-x.y.z-firefox.xpi` | Browser extension for Firefox and Zen, signed, in releases that carry it. Open it in the browser to add it. |
 | `SHA256SUMS.txt` | Checksums for all of the above. |
 
 Windows 10 or 11, x64. Like any Flutter desktop app it needs the Microsoft Visual C++
@@ -149,7 +150,7 @@ already in the list.
 
 | Setting | Does |
 | --- | --- |
-| Connections | Most segments one download may open, 1–16 (default 8). The Add dialog picks each download's count within it. |
+| Connections | Segments a new download opens, 1–16 (default 8). The Add dialog starts there and can pick any count up to 16 for one download; downloads caught from the browser use it as is. |
 | Simultaneous | Downloads running at once, 1–8 (default 3). The rest wait in the queue. |
 | Download limit | One global speed cap shared by every download. 0 is unlimited. |
 | Off-peak hours | When scheduled downloads run (default 23:00–07:00 every day, wraps past midnight). Pick the days they begin on. |
@@ -173,11 +174,14 @@ download then says why it stopped, and **Retry** picks it up again. A server tha
 ignores the requested byte range, or a file that changes size mid-download, also
 stops it, rather than writing a corrupt file.
 
-When a link has expired, **Refresh link** on the stopped download takes a new link to
-the same file and carries on from the bytes already downloaded. Paste one, or, with
-the extension paired, start the download again on the page it came from while the
-dialog is open: Shinsoku takes the browser's new link and cookies instead of adding a
-second download. A link to a different file — another size, or for a stream another
+Download sites often hand out links that only work for a few hours, so a long download
+can outlive its link. Shinsoku says so in plain words, keeps everything downloaded so
+far, and offers **Get a new link**: it opens the page the download came from, and
+starting the download again there carries it on. With the extension paired that is the
+whole job, even without Shinsoku's window open: a file caught from the browser with the
+same name and size as a download whose link expired goes to that download instead of
+becoming a new one. Without the extension, paste the new link into the dialog.
+**Refresh link** does the same for any stopped download. A link to a different file — another size, or for a stream another
 number of segments — is refused, and the download keeps its old one.
 
 Minimise hides Shinsoku to the tray, where downloads keep running. Closing the window,
@@ -191,9 +195,13 @@ does it cancel the browser's own download, so with Shinsoku closed nothing is lo
 also watches for HLS playlists and counts them on its toolbar icon — click it and
 **Send** a stream to download it as one file.
 
-Turn on **Settings → Capture → Browser integration**, copy the pairing code, paste it
-into the extension's options. Full instructions, including Firefox's host-permission
-step, are in [extension/README.md](extension/README.md).
+Turn on **Settings → Capture → Browser integration**, then click **Add to** your
+browser there: Shinsoku opens the browser where the extension goes in, and the extension
+asks to be let in. Shinsoku comes to the front with a short code, the extension shows
+the same one, and you click **Let it in**. Firefox-based browsers ask once to add the
+signed copy; Chromium-based ones need **Developer mode** and the extension's folder
+dragged onto the page. Already have the extension? Click **Connect to Shinsoku** in its
+options. Full instructions are in [extension/README.md](extension/README.md).
 
 ### HLS streams
 
@@ -215,11 +223,15 @@ Five things are worth stating plainly:
 - **What is stored.** `%APPDATA%\io.shinsoku\shinsoku\downloads.json` holds the download
   list and up to 500 finished items: URLs, file paths and **any request headers attached
   to a download, including cookies the extension forwarded, in plain text**.
-  `settings.json` holds settings and `capture.json` the pairing token. Delete the
-  folder to reset Shinsoku.
+  `settings.json` holds settings and `capture.json` the pairing token and the keys of
+  the browsers you let in. Delete the folder to reset Shinsoku.
 - **The capture server.** It listens on `127.0.0.1` only (port 7878 unless taken), and
-  refuses any request without the pairing token. It sends no CORS headers, so web pages
-  cannot call it; only the extension, through its host permission, can.
+  refuses any request without the pairing token or the key of a browser you let in.
+  It sends CORS headers only to browser extensions, so web pages cannot call it. A
+  browser gets in only when you say so: its extension asks with a key it made, and
+  Shinsoku asks you, showing a code made from that key that the extension shows too.
+  Only an extension may ask, one at a time, and only at `127.0.0.1`; **Forget** in
+  Settings shuts a browser out again.
 - **The clipboard.** Read only while **Clipboard monitor** is on, and only checked for a
   single `http(s)` URL. Nothing read leaves the machine. On Android it is read only
   when Shinsoku comes to the front and something new was copied, and not when Android
@@ -365,8 +377,9 @@ The goal for 1.0 is a complete download manager on Android and on desktop;
 
 - An installer, and code signing so SmartScreen stops warning. On Linux, a
   distribution package (AppImage, Flatpak or `.deb`).
-- Store listings for the extension. Chromium loads it unpacked in developer mode;
-  Firefox loads it as a temporary add-on, which it forgets on restart.
+- Store listings for the extension. Chromium loads it unpacked in developer mode.
+  Firefox needs the signed copy, which a release carries only once it is signed;
+  without one, Firefox loads it as a temporary add-on, which it forgets on restart.
 - Queue priorities and per-download speed limits. Every download shares one global
   limit.
 - FTP and BitTorrent. **Cap upload / seeding** in Settings is saved but has no effect

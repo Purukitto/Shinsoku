@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shinsoku/src/models/download_item.dart';
+import 'package:shinsoku/src/platform.dart';
 import 'package:shinsoku/src/providers/autostart_provider.dart';
 import 'package:shinsoku/src/providers/capture_provider.dart';
 import 'package:shinsoku/src/providers/downloads_provider.dart';
@@ -12,14 +13,20 @@ import 'package:shinsoku/src/providers/settings_provider.dart';
 import 'package:shinsoku/src/providers/version_provider.dart';
 import 'package:shinsoku/src/rust/api.dart' as rust;
 import 'package:shinsoku/src/services/autostart_service.dart';
+import 'package:shinsoku/src/services/capture_service.dart';
+import 'package:shinsoku/src/services/extension_installer.dart';
 import 'package:shinsoku/src/services/settings_service.dart';
 import 'package:shinsoku/src/services/version_service.dart';
+import 'package:shinsoku/src/ui/desktop/modals/add_modal.dart';
+import 'package:shinsoku/src/ui/desktop/modals/pair_prompt.dart';
+import 'package:shinsoku/src/ui/desktop/screens/completed_screen.dart';
 import 'package:shinsoku/src/ui/desktop/screens/detail_screen.dart';
 import 'package:shinsoku/src/ui/desktop/screens/settings_screen.dart';
 import 'package:shinsoku/src/ui/desktop/widgets/download_row.dart';
 import 'package:shinsoku/src/ui/mobile/mobile_download_row.dart';
 import 'package:shinsoku/src/ui/mobile/mobile_shell.dart';
 import 'package:shinsoku/src/ui/widgets/s_toggle.dart';
+import 'package:shinsoku/src/ui/widgets/volt_slider.dart';
 
 /// In-memory list; records calls instead of making them on the engine.
 class _FakeDownloads extends DownloadsNotifier {
@@ -51,6 +58,14 @@ class _FakeDownloads extends DownloadsNotifier {
 
   @override
   void awaitLink(String? id) => awaited.add(id);
+
+  final List<String> removedCompleted = [];
+
+  @override
+  void removeCompleted(String id) {
+    removedCompleted.add(id);
+    completedDownloads.removeWhere((d) => d.id == id);
+  }
 
   @override
   void setScheduled(String id, bool on) => scheduled.add((id, on));
@@ -101,12 +116,26 @@ class _FakeAutostart implements AutostartService {
 }
 
 class _FakeCapture extends CaptureNotifier {
-  _FakeCapture({required this.running});
+  _FakeCapture({required this.running, this.paired = const []});
 
   final bool running;
+  final List<PairedBrowser> paired;
+  final answers = <bool>[];
 
   @override
-  CaptureState build() => CaptureState(enabled: running, running: running, port: 7878, token: 't');
+  CaptureState build() =>
+      CaptureState(enabled: running, running: running, port: 7878, token: 't', paired: paired);
+
+  @override
+  Future<PairedBrowser?> answer({required bool allow}) async {
+    answers.add(allow);
+    return null;
+  }
+
+  @override
+  Future<void> forget(PairedBrowser browser) async {
+    state = state.copyWith(paired: [...state.paired.where((p) => p.key != browser.key)]);
+  }
 }
 
 Future<void> _pumpRow(WidgetTester tester, _FakeDownloads downloads, {bool capture = false}) {
@@ -182,7 +211,43 @@ Future<void> _pumpDetail(WidgetTester tester, _FakeDownloads downloads, Download
   await tester.pump();
 }
 
+final _expired = _failed.copyWith(
+  linkExpired: true,
+  error: 'The download link has expired',
+  referrer: 'https://files.example.com/ubuntu',
+);
+
 void main() {
+  testWidgets('an expired link says so plainly and leads with getting a new one', (tester) async {
+    await _pumpDetail(tester, _FakeDownloads([_expired]), _expired);
+
+    expect(find.text('The download link expired'), findsOneWidget);
+    expect(find.textContaining('carries on from 40%'), findsOneWidget);
+    expect(find.text('Get a new link'), findsWidgets);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Refresh link'), findsNothing);
+    expect(find.text('The download link has expired'), findsNothing);
+  });
+
+  testWidgets('an expired row says how to carry on', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          downloadsProvider.overrideWith(() => _FakeDownloads([_expired])),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: DownloadRow(id: 'a', onOpen: () {}),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.textContaining('Link expired — get a new one'), findsOneWidget);
+    expect(find.byTooltip('Get a new link'), findsOneWidget);
+  });
+
   testWidgets('a failed row shows why and offers Retry', (tester) async {
     final downloads = _FakeDownloads([_failed]);
     await tester.pumpWidget(
@@ -659,6 +724,198 @@ void main() {
     expect(asked, isFalse);
     expect(find.text('Link copied — download?'), findsNothing);
   });
+
+  testWidgets('Settings offers the extension for each browser, the default first', (tester) async {
+    await _pumpCaptureSettings(tester, const [
+      Browser(
+        name: 'Zen',
+        exe: 'zen',
+        engine: BrowserEngine.gecko,
+        scheme: 'about',
+        isDefault: true,
+      ),
+      Browser(name: 'Edge', exe: 'msedge', engine: BrowserEngine.chromium, scheme: 'edge'),
+    ]);
+
+    final zen = find.text('Add to Zen');
+    final edge = find.text('Add to Edge');
+    expect(zen, findsOneWidget);
+    expect(edge, findsOneWidget);
+    expect(tester.getTopLeft(zen).dx, lessThan(tester.getTopLeft(edge).dx));
+    expect(find.text('Release page'), findsNothing);
+  }, skip: !isDesktop);
+
+  testWidgets('Settings points to the release page with no browser to add to', (tester) async {
+    await _pumpCaptureSettings(tester, const []);
+
+    expect(find.textContaining('Add to'), findsNothing);
+    expect(find.text('Release page'), findsOneWidget);
+  }, skip: !isDesktop);
+
+  testWidgets('Settings lists the browsers let in, and forgets one', (tester) async {
+    await _pumpCaptureSettings(
+      tester,
+      const [],
+      paired: [
+        PairedBrowser(
+          key: 'a3f91c${'0' * 58}',
+          name: 'Zen',
+          at: DateTime.now().millisecondsSinceEpoch,
+        ),
+      ],
+    );
+
+    expect(find.text('BROWSERS LET IN'), findsOneWidget);
+    expect(find.textContaining('A3F-91C'), findsOneWidget);
+    expect(find.textContaining('let in today'), findsOneWidget);
+    // the pairing code is for an extension that can't ask, so it waits under Manual setup
+    expect(find.text('PAIRING CODE'), findsNothing);
+    await tester.tap(find.text('Manual setup'));
+    await tester.pump();
+    expect(find.text('PAIRING CODE'), findsOneWidget);
+
+    await tester.tap(find.text('Forget'));
+    await tester.pump();
+    expect(find.text('BROWSERS LET IN'), findsNothing);
+  }, skip: !isDesktop);
+
+  testWidgets('a browser asking to be let in is let in from the prompt', (tester) async {
+    final capture = _FakeCapture(running: true);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          captureProvider.overrideWith(() => capture),
+          capturePairAskProvider.overrideWith(
+            (ref) => Stream.value(const rust.CapturePairAsk(browser: 'Zen', code: 'A3F-91C')),
+          ),
+        ],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const PairPrompt(browser: 'Zen', code: 'A3F-91C'),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Let Zen send downloads here?'), findsOneWidget);
+    expect(find.text('A3F-91C'), findsOneWidget);
+    await tester.tap(find.text('Let it in'));
+    await tester.pumpAndSettle();
+    expect(capture.answers, [true]);
+    expect(find.text('Let Zen send downloads here?'), findsNothing);
+  });
+
+  testWidgets('the More menu on a finished download removes it from the list', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(completedDownloads.clear);
+    completedDownloads
+      ..clear()
+      ..add(
+        CompletedDownload(
+          id: 'done',
+          url: 'https://example.com/a.zip',
+          name: 'a.zip',
+          host: 'example.com',
+          fileType: FileType.archive,
+          totalBytes: 1024,
+          avgSpeedBps: 512,
+          completedAt: DateTime.now(),
+        ),
+      );
+    final downloads = _FakeDownloads(const []);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [downloadsProvider.overrideWith(() => downloads)],
+        child: const MaterialApp(home: Scaffold(body: CompletedScreen())),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy link'), findsOneWidget);
+    expect(find.text('Download again'), findsOneWidget);
+
+    await tester.tap(find.text('Remove from list'));
+    await tester.pumpAndSettle();
+    expect(downloads.removedCompleted, ['done']);
+    expect(find.text('a.zip'), findsNothing);
+  });
+
+  testWidgets('Add starts at the connections set in Settings and can go past them', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    int? started;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(() => _FakeSettings(const AppSettings(maxConnections: 4))),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: AddDownloadModal(
+              onStart:
+                  ({
+                    required url,
+                    required connections,
+                    required headers,
+                    expectedChecksum,
+                    required scheduled,
+                  }) => started = connections,
+              onStartStream: ({required url, required headers, title, required scheduled}) {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final slider = tester.widget<VoltSlider>(find.byType(VoltSlider));
+    expect(slider.value, 4);
+    expect(slider.max, 16);
+    expect(started, isNull);
+  });
+}
+
+Future<void> _pumpCaptureSettings(
+  WidgetTester tester,
+  List<Browser> browsers, {
+  List<PairedBrowser> paired = const [],
+}) async {
+  tester.view.physicalSize = const Size(1000, 2600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        settingsProvider.overrideWith(_FakeSettings.new),
+        captureProvider.overrideWith(() => _FakeCapture(running: true, paired: paired)),
+        captureStatusProvider.overrideWith(
+          (ref) => Stream.value(
+            const rust.CaptureStatus(running: true, port: 7878, lastSeenMs: 0, captures: 0),
+          ),
+        ),
+        browsersProvider.overrideWithValue(browsers),
+        autostartServiceProvider.overrideWithValue(_FakeAutostart()),
+        downloadDirProvider.overrideWith((ref) async => '/downloads'),
+      ],
+      child: const MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: SettingsScreen())),
+      ),
+    ),
+  );
+  await tester.pump();
 }
 
 /// The phone shell over fakes, as on a phone.

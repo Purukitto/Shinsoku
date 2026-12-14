@@ -86,6 +86,7 @@ mod tests {
             segment_done: 0,
             retry_count: 0,
             scheduled: false,
+            link_expired: false,
         }
     }
 

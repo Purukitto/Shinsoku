@@ -14,6 +14,36 @@ const log = (...a) => console.log('[Shinsoku]', ...a);
 log('background loaded; downloads API:', typeof api?.downloads,
   'onCreated:', typeof api?.downloads?.onCreated);
 
+// On install, ask Shinsoku to let this browser in; Shinsoku asks the user.
+// At browser start, say hello so the app shows this browser as connected.
+api.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === 'install' || reason === 'update') connect(reason === 'install').catch(() => {});
+});
+
+api.runtime.onStartup.addListener(() => {
+  connect(false).catch(() => {});
+});
+
+async function connect(ask) {
+  const s = await loadSettings();
+  if (s.token && (await ping(s)) === 'ok') return;
+  const h = await hello();
+  if (h?.paired) {
+    await letIn(await myKey());
+    return;
+  }
+  if (!ask) return;
+  const result = await pairAndWait((code) =>
+    notify('Let this browser in, in Shinsoku', `Shinsoku is asking. Check it shows the code ${code}.`),
+  );
+  log('pairing:', result);
+  if (result === 'paired') {
+    notify('Connected to Shinsoku', 'Downloads from this browser now go to Shinsoku.');
+  } else {
+    api.runtime.openOptionsPage();
+  }
+}
+
 api.downloads.onCreated.addListener((item) => {
   log('onCreated', { id: item.id, url: item.url, finalUrl: item.finalUrl, size: item.fileSize });
   handleDownload(item).catch((e) => console.error('[Shinsoku] capture error', e));
@@ -191,7 +221,7 @@ api.tabs.onRemoved.addListener((tabId) => {
 async function handleDownload(item) {
   const s = await loadSettings();
   if (!s.enabled) return log('skip: capture is OFF (enable it and Save/Apply in options)');
-  if (!s.token) return log('skip: no token saved (paste pairing code, then Apply)');
+  if (!s.token) return log('skip: not connected to Shinsoku yet (Options → Connect to Shinsoku)');
 
   const url = item.finalUrl && item.finalUrl !== 'about:blank' ? item.finalUrl : item.url;
   if (!url || !/^https?:\/\//i.test(url)) return log('skip: non-http url', url);
@@ -246,7 +276,7 @@ async function handleDownload(item) {
     try { await api.downloads.cancel(item.id); } catch (e) { log('cancel failed (already finished?)', String(e)); }
     try { await api.downloads.erase({ id: item.id }); } catch {}
     log('handed off to Shinsoku', url, body.refreshed ? '(refreshed link)' : '');
-    notify(body.refreshed ? 'Link refreshed in Shinsoku' : 'Sent to Shinsoku', payload.filename || url);
+    notify(body.refreshed ? 'Carrying on in Shinsoku' : 'Sent to Shinsoku', payload.filename || url);
   } else {
     notify('Shinsoku not reachable', 'Downloading in the browser instead.');
   }

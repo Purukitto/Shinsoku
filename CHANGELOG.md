@@ -11,6 +11,50 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- **Add the browser extension from the app**, on Windows and Linux. With **Settings →
+  Capture → Browser integration** on, Shinsoku shows a button for each browser it finds
+  (Chrome, Edge, Brave, Vivaldi, Firefox, Zen, LibreWolf, Floorp, Waterfox), your
+  default first. It opens the browser where the extension goes in, and the extension
+  asks to be let in: Shinsoku comes to the front and shows the same short code the
+  extension does, and **Let it in** is all it takes, with no code to paste. Settings
+  lists the browsers let in, each with a **Forget** button. The pairing code is still
+  there, under **Manual setup**, for an extension that can't ask.
+  Firefox-based browsers ask once to add it when the build carries a signed copy.
+  Chromium-based ones need **Developer mode** turned on and the folder Shinsoku shows
+  dragged onto the page, since they only take extensions from their store otherwise.
+  The extension's folder lives with Shinsoku's data, so updating the app updates it
+  the next time the browser starts.
+- **More** (⋯) on a finished download now opens a menu: **Open**, **Show in folder**,
+  **Copy link**, **Download again** and **Remove from list**, which keeps the file.
+
+### Changed
+
+- **Expired download links** are named for what they are. Download sites often give out
+  links that only work for a few hours; when one runs out, the download now says **The
+  download link expired**, that nothing is lost and how far it got, and offers **Get a
+  new link**, which opens the page it came from. Start the download again there and it
+  carries on from where it stopped. With the extension paired, that works even without
+  opening Shinsoku: a file caught from the browser that matches a download whose link
+  expired, by name and size, carries that download on instead of starting a new one.
+  The notification says what to do too. Before, this showed as "Server ignored the byte
+  range" or an HTTP error with **Retry**, which can't help.
+
+- The extension asks Shinsoku to let it in when it is installed, and its options have
+  a **Connect to Shinsoku** button that asks again; the pairing code moved under
+  **Manual setup**. It asks Firefox and Zen for the site access it needs when they
+  haven't granted it, and tells Shinsoku it is there when the browser starts, so
+  Settings shows it as connected before the first download.
+
+### Fixed
+
+- **Parallel connections** picked in the Add dialog above **Settings → Connections per
+  download** were cut back to the Settings number without a word. Settings is now the
+  default the dialog starts at, and a download can go up to 16 whatever it says.
+- Finished downloads showed an average speed of 0 KB/s after Shinsoku restarted. It is
+  now the file's size over the time it took.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added

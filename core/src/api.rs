@@ -265,17 +265,19 @@ pub fn set_off_peak(
 
 /// Start the loopback capture server the browser extension posts to. Tries
 /// `port` (then a few above if taken); returns the bound port, or 0 on failure.
-/// Captured downloads land in `dest_dir`. Restarts if already running.
+/// Captured downloads land in `dest_dir`. `keys` are the browsers let in
+/// before. Restarts if already running.
 #[frb(sync)]
 pub fn start_capture_server(
     engine: &ShinsokuEngine,
     port: u16,
     token: String,
+    keys: Vec<String>,
     dest_dir: String,
 ) -> u16 {
     let mut guard = engine.capture.lock().unwrap();
     *guard = None; // stop any previous instance first
-    match crate::capture::start(engine.manager.clone(), dest_dir, port, token) {
+    match crate::capture::start(engine.manager.clone(), dest_dir, port, token, keys) {
         Ok(handle) => {
             let bound = handle.port;
             *guard = Some(handle);
@@ -291,6 +293,47 @@ pub fn start_capture_server(
 pub fn set_capture_dir(engine: &ShinsokuEngine, dest_dir: String) {
     if let Some(h) = engine.capture.lock().unwrap().as_ref() {
         h.set_dest_dir(dest_dir);
+    }
+}
+
+/// A browser asking to be let in: its name, and the code its extension shows.
+pub struct CapturePairAsk {
+    pub browser: String,
+    pub code: String,
+}
+
+/// The browser waiting to be let in, if one is.
+#[frb(sync)]
+pub fn capture_pair_ask(engine: &ShinsokuEngine) -> Option<CapturePairAsk> {
+    let ask = engine.capture.lock().unwrap().as_ref()?.asking()?;
+    Some(CapturePairAsk {
+        browser: ask.browser,
+        code: ask.code,
+    })
+}
+
+/// A browser let in; the app keeps `key` and passes it back on every start.
+pub struct CaptureLetIn {
+    pub key: String,
+    pub browser: String,
+}
+
+/// Let in (`allow`) or turn away the browser asking. `None` when turned away,
+/// or when it had stopped asking.
+#[frb(sync)]
+pub fn answer_capture_pair(engine: &ShinsokuEngine, allow: bool) -> Option<CaptureLetIn> {
+    let let_in = engine.capture.lock().unwrap().as_ref()?.answer(allow)?;
+    Some(CaptureLetIn {
+        key: let_in.key,
+        browser: let_in.browser,
+    })
+}
+
+/// The browsers let in, after the user forgot one.
+#[frb(sync)]
+pub fn set_capture_keys(engine: &ShinsokuEngine, keys: Vec<String>) {
+    if let Some(h) = engine.capture.lock().unwrap().as_ref() {
+        h.set_keys(keys);
     }
 }
 
@@ -312,12 +355,12 @@ pub struct CaptureStatus {
 pub fn capture_status(engine: &ShinsokuEngine) -> CaptureStatus {
     match engine.capture.lock().unwrap().as_ref() {
         Some(h) => {
-            let (last_seen_ms, captures) = h.stats();
+            let a = h.stats();
             CaptureStatus {
                 running: true,
                 port: h.port,
-                last_seen_ms,
-                captures,
+                last_seen_ms: a.last_seen_ms,
+                captures: a.captures,
             }
         }
         None => CaptureStatus {

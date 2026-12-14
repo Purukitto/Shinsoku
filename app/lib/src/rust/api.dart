@@ -138,16 +138,19 @@ void setOffPeak({
 
 /// Start the loopback capture server the browser extension posts to. Tries
 /// `port` (then a few above if taken); returns the bound port, or 0 on failure.
-/// Captured downloads land in `dest_dir`. Restarts if already running.
+/// Captured downloads land in `dest_dir`. `keys` are the browsers let in
+/// before. Restarts if already running.
 int startCaptureServer({
   required ShinsokuEngine engine,
   required int port,
   required String token,
+  required List<String> keys,
   required String destDir,
 }) => RustLib.instance.api.crateApiStartCaptureServer(
   engine: engine,
   port: port,
   token: token,
+  keys: keys,
   destDir: destDir,
 );
 
@@ -155,6 +158,19 @@ int startCaptureServer({
 /// Does nothing while the server is stopped; the next start takes a folder.
 void setCaptureDir({required ShinsokuEngine engine, required String destDir}) =>
     RustLib.instance.api.crateApiSetCaptureDir(engine: engine, destDir: destDir);
+
+/// The browser waiting to be let in, if one is.
+CapturePairAsk? capturePairAsk({required ShinsokuEngine engine}) =>
+    RustLib.instance.api.crateApiCapturePairAsk(engine: engine);
+
+/// Let in (`allow`) or turn away the browser asking. `None` when turned away,
+/// or when it had stopped asking.
+CaptureLetIn? answerCapturePair({required ShinsokuEngine engine, required bool allow}) =>
+    RustLib.instance.api.crateApiAnswerCapturePair(engine: engine, allow: allow);
+
+/// The browsers let in, after the user forgot one.
+void setCaptureKeys({required ShinsokuEngine engine, required List<String> keys}) =>
+    RustLib.instance.api.crateApiSetCaptureKeys(engine: engine, keys: keys);
 
 void stopCaptureServer({required ShinsokuEngine engine}) =>
     RustLib.instance.api.crateApiStopCaptureServer(engine: engine);
@@ -164,6 +180,44 @@ CaptureStatus captureStatus({required ShinsokuEngine engine}) =>
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ShinsokuEngine>>
 abstract class ShinsokuEngine implements RustOpaqueInterface {}
+
+/// A browser let in; the app keeps `key` and passes it back on every start.
+class CaptureLetIn {
+  final String key;
+  final String browser;
+
+  const CaptureLetIn({required this.key, required this.browser});
+
+  @override
+  int get hashCode => key.hashCode ^ browser.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CaptureLetIn &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          browser == other.browser;
+}
+
+/// A browser asking to be let in: its name, and the code its extension shows.
+class CapturePairAsk {
+  final String browser;
+  final String code;
+
+  const CapturePairAsk({required this.browser, required this.code});
+
+  @override
+  int get hashCode => browser.hashCode ^ code.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CapturePairAsk &&
+          runtimeType == other.runtimeType &&
+          browser == other.browser &&
+          code == other.code;
+}
 
 /// Live capture state for the UI. `last_seen_ms` is 0 until a browser first
 /// authenticates this session; once non-zero, an extension is paired.

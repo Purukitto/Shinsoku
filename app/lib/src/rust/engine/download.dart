@@ -71,6 +71,10 @@ class DownloadItem {
   /// back to waiting when they end.
   final bool scheduled;
 
+  /// Stopped because its link no longer serves the file (an expired signed
+  /// link, mostly): a fresh link for the same file carries it on.
+  final bool linkExpired;
+
   const DownloadItem({
     required this.id,
     required this.url,
@@ -102,6 +106,7 @@ class DownloadItem {
     required this.retryCount,
     required this.destDir,
     required this.scheduled,
+    required this.linkExpired,
   });
 
   @override
@@ -135,7 +140,8 @@ class DownloadItem {
       segmentDone.hashCode ^
       retryCount.hashCode ^
       destDir.hashCode ^
-      scheduled.hashCode;
+      scheduled.hashCode ^
+      linkExpired.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -171,7 +177,8 @@ class DownloadItem {
           segmentDone == other.segmentDone &&
           retryCount == other.retryCount &&
           destDir == other.destDir &&
-          scheduled == other.scheduled;
+          scheduled == other.scheduled &&
+          linkExpired == other.linkExpired;
 }
 
 /// Download source. `Http` is the byte-range multi-segment path; `Hls` fetches an

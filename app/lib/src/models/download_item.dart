@@ -58,6 +58,10 @@ class DownloadItem {
   /// Runs only during off-peak hours.
   final bool scheduled;
 
+  /// Stopped because its link no longer serves the file; a new link carries
+  /// it on from where it stopped.
+  final bool linkExpired;
+
   const DownloadItem({
     required this.id,
     required this.name,
@@ -86,6 +90,7 @@ class DownloadItem {
     this.error,
     this.retryCount = 0,
     this.scheduled = false,
+    this.linkExpired = false,
   });
 
   double get progress => totalBytes > 0 ? downloadedBytes / totalBytes : 0.0;
@@ -126,6 +131,7 @@ class DownloadItem {
     String? error,
     int? retryCount,
     bool? scheduled,
+    bool? linkExpired,
   }) => DownloadItem(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -154,10 +160,14 @@ class DownloadItem {
     error: error ?? this.error,
     retryCount: retryCount ?? this.retryCount,
     scheduled: scheduled ?? this.scheduled,
+    linkExpired: linkExpired ?? this.linkExpired,
   );
 }
 
 class CompletedDownload {
+  /// The engine's id; empty for mock data.
+  final String id;
+  final String url;
   final String name;
   final String path;
   final String host;
@@ -167,6 +177,8 @@ class CompletedDownload {
   final DateTime completedAt;
 
   const CompletedDownload({
+    this.id = '',
+    this.url = '',
     required this.name,
     this.path = '',
     required this.host,

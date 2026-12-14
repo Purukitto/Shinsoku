@@ -34,6 +34,9 @@ String fmtPct(double p) {
   return '${pct >= 99.95 ? pct.toStringAsFixed(0) : pct.toStringAsFixed(1)}%';
 }
 
+/// Whole percent for a sentence: "53%". Rounds down, so it never claims done early.
+String fmtPctWhole(double p) => '${(p * 100).floor().clamp(0, 100)}%';
+
 String timeAgo(DateTime dt) {
   final diff = DateTime.now().difference(dt);
   if (diff.inSeconds < 60) return 'just now';

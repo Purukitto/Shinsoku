@@ -36,6 +36,9 @@ class FinishNotice {
   String get body {
     final one = single;
     if (one == null) return names([for (final it in items) it.name]);
+    if (failed && one.linkExpired) {
+      return 'The link expired. Get a new one in Shinsoku to carry on from ${fmtPctWhole(one.progress)}.';
+    }
     if (failed) return one.error == null ? 'Download failed' : 'Download failed · ${one.error}';
     return one.totalBytes > 0
         ? 'Download complete · ${fmtBytes(one.totalBytes)}'

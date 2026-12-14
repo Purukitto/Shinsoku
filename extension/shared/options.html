@@ -45,28 +45,53 @@
     details { margin-bottom: 16px; }
     summary { color: var(--mid); cursor: pointer; font-size: 12.5px; padding: 4px 0; }
     details[open] summary { margin-bottom: 12px; }
+    .access {
+      border: 1px solid #6b5520; background: #2a2414; color: #f4d58d;
+      border-radius: 10px; padding: 12px 14px; margin-bottom: 20px; font-size: 12.5px;
+      display: flex; align-items: center; gap: 12px; justify-content: space-between;
+    }
+    .access[hidden] { display: none; }
+    .connect {
+      border: 1px solid var(--line); background: var(--bg1); border-radius: 10px;
+      padding: 14px; margin-bottom: 22px; display: flex; align-items: center; gap: 14px;
+      justify-content: space-between;
+    }
+    .connect .state { font-size: 13px; color: var(--mid); }
+    .connect .state.ok { color: var(--mint); }
+    .connect .state.err { color: var(--danger); }
+    .connect button[hidden] { display: none; }
+    .code { font-family: 'JetBrains Mono', ui-monospace, monospace; color: var(--hi); font-weight: 600; letter-spacing: .5px; }
   </style>
 </head>
 <body>
   <h1>Shinsoku Capture</h1>
-  <p class="sub">Hand browser downloads to the Shinsoku app. Copy the endpoint and token from Shinsoku → Settings → Capture.</p>
+  <p class="sub">Hand browser downloads to the Shinsoku app. Connect once, and let this browser in when Shinsoku asks.</p>
+
+  <div class="access" id="access" hidden>
+    <span>Shinsoku needs access to all sites to read download cookies and reach the app.</span>
+    <button id="grant">Allow</button>
+  </div>
 
   <div class="switch">
     <input type="checkbox" id="enabled" />
     <label class="name" for="enabled">Capture downloads</label>
   </div>
 
-  <div class="field">
-    <span class="name">Pairing code</span>
-    <div class="pair">
-      <input type="text" id="pairCode" placeholder="paste shnsk_… from Shinsoku → Settings → Capture" />
-      <button id="apply">Apply</button>
-    </div>
-    <div class="hint">Pastes host, port and token in one go, then tests the connection.</div>
+  <div class="connect">
+    <span class="state" id="pairState">Checking…</span>
+    <button class="primary" id="connect" hidden>Connect to Shinsoku</button>
   </div>
 
   <details>
     <summary>Manual setup</summary>
+    <div class="field">
+      <span class="name">Pairing code</span>
+      <div class="pair">
+        <input type="text" id="pairCode" placeholder="paste shnsk_… from Shinsoku → Settings → Capture" />
+        <button id="apply">Apply</button>
+      </div>
+      <div class="hint">For a Shinsoku that can't let this browser in by itself. Pastes host, port and token in one go, then tests the connection.</div>
+    </div>
     <div class="field">
       <span class="name">Host</span>
       <input type="text" id="host" placeholder="127.0.0.1" />

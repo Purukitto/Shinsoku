@@ -52,6 +52,7 @@ class DetailScreen extends ConsumerWidget {
     final p = it.progress;
     final active = it.status == DownloadStatus.downloading;
     final failed = it.status == DownloadStatus.error;
+    final expired = failed && it.linkExpired;
     final eta = it.etaSeconds;
     final compact = isCompact(context);
     final meta = [
@@ -89,21 +90,34 @@ class DetailScreen extends ConsumerWidget {
           onPressed: () => notifier.setScheduled(it.id, false),
           child: const Text('Start now'),
         )
-      else if (it.status != DownloadStatus.completed)
+      else if (expired) ...[
+        SBtn(
+          kind: BtnKind.primary,
+          icon: Icons.link_rounded,
+          onPressed: () => getNewLink(context, it),
+          child: const Text('Get a new link'),
+        ),
+        SBtn(
+          kind: BtnKind.solid,
+          icon: Icons.refresh_rounded,
+          onPressed: () => notifier.resume(it.id),
+          child: const Text('Try again'),
+        ),
+      ] else if (it.status != DownloadStatus.completed)
         SBtn(
           kind: BtnKind.primary,
           icon: failed ? Icons.refresh_rounded : Icons.play_arrow_rounded,
           onPressed: () => notifier.resume(it.id),
           child: Text(failed ? 'Retry' : 'Resume'),
         ),
-      if (it.status != DownloadStatus.completed && !it.waitingForOffPeak)
+      if (it.status != DownloadStatus.completed && !it.waitingForOffPeak && !expired)
         SBtn(
           kind: BtnKind.solid,
           icon: Icons.schedule_rounded,
           onPressed: () => notifier.setScheduled(it.id, !it.scheduled),
           child: Text(it.scheduled ? 'Unschedule' : 'Schedule'),
         ),
-      if (failed || it.status == DownloadStatus.paused)
+      if ((failed && !expired) || it.status == DownloadStatus.paused)
         SBtn(
           kind: BtnKind.solid,
           icon: Icons.link_rounded,
@@ -311,7 +325,13 @@ class DetailScreen extends ConsumerWidget {
             ],
           ),
         const SizedBox(height: 24),
-        if (failed && it.error != null) ...[_errorCard(c, it.error!), const SizedBox(height: 16)],
+        if (expired) ...[
+          _expiredCard(c, it, () => getNewLink(context, it)),
+          const SizedBox(height: 16),
+        ] else if (failed && it.error != null) ...[
+          _errorCard(c, it.error!),
+          const SizedBox(height: 16),
+        ],
 
         // big progress card
         _card(
@@ -410,6 +430,61 @@ class DetailScreen extends ConsumerWidget {
         const SizedBox(width: 10),
         Expanded(
           child: Text(error, style: c.text.uiBase(color: c.danger).copyWith(fontSize: 13)),
+        ),
+      ],
+    ),
+  );
+
+  /// An expired link is a normal thing for download sites, not a fault: say what
+  /// happened, that nothing is lost, and the one thing to do.
+  static Widget _expiredCard(SColors c, DownloadItem it, VoidCallback onGetLink) => Container(
+    padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+    decoration: BoxDecoration(
+      color: c.amber.withValues(alpha: 0.09),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: c.amber.withValues(alpha: 0.25)),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Icon(Icons.link_off_rounded, size: 18, color: c.amber),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'The download link expired',
+                style: c.text.uiMd().copyWith(fontWeight: FontWeight.w500, fontSize: 14),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                'Download sites often give out links that only work for a few hours. '
+                'Nothing is lost: get a fresh link from the same page and Shinsoku '
+                'carries on from ${fmtPctWhole(it.progress)}.',
+                style: c.text.uiBase(color: c.mid).copyWith(fontSize: 13, height: 1.45),
+              ),
+              if (it.referrer != null) ...[
+                const SizedBox(height: 5),
+                Text(
+                  'Get a new link opens that page. Start the download there again, '
+                  'as you did the first time.',
+                  style: c.text.uiBase(color: c.mid).copyWith(fontSize: 13, height: 1.45),
+                ),
+              ],
+              const SizedBox(height: 12),
+              SBtn(
+                kind: BtnKind.primary,
+                size: BtnSize.sm,
+                icon: Icons.link_rounded,
+                onPressed: onGetLink,
+                child: const Text('Get a new link'),
+              ),
+            ],
+          ),
         ),
       ],
     ),

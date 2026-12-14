@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 import '../../models/download_item.dart';
 import '../../models/links.dart';
+import '../../providers/capture_provider.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/version_provider.dart';
@@ -21,6 +22,7 @@ import 'screens/completed_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/empty_screen.dart';
 import 'modals/add_modal.dart';
+import 'modals/pair_prompt.dart';
 
 enum _DesktopView { active, detail, completed, settings, empty }
 
@@ -116,8 +118,23 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     );
   }
 
+  /// A browser asked to be let in: come up and ask the user.
+  Future<void> _askToPair(String browser, String code) async {
+    await TrayService.instance.showFromTray();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => PairPrompt(browser: browser, code: code),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(capturePairAskProvider, (_, next) {
+      if (next case AsyncData(value: final ask?)) _askToPair(ask.browser, ask.code);
+    });
     final c = context.colors;
     // Watch only the derived count (not the whole list) so the shell doesn't
     // rebuild every tick — that's what keeps the per-row provider scoping

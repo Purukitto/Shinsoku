@@ -118,6 +118,7 @@ DownloadItem _map(rd.DownloadItem r) => DownloadItem(
   error: r.error,
   retryCount: r.retryCount,
   scheduled: r.scheduled,
+  linkExpired: r.linkExpired,
 );
 
 // ── live download list ────────────────────────────────────────────────────────
@@ -184,16 +185,21 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
 
   void _recordComplete(DownloadItem it) {
     if (_recordedComplete.add(it.id)) {
+      final done = it.completedAt ?? DateTime.now();
+      final ms = done.difference(it.addedAt).inMilliseconds;
+      // the peak isn't stored, so it reads 0 after a restart
       completedDownloads.insert(
         0,
         CompletedDownload(
+          id: it.id,
+          url: it.url,
           name: it.name,
           path: it.path,
           host: it.host,
           fileType: it.fileType,
           totalBytes: it.totalBytes,
-          avgSpeedBps: it.peakBps,
-          completedAt: it.completedAt ?? DateTime.now(),
+          avgSpeedBps: ms > 0 ? it.totalBytes * 1000 ~/ ms : it.peakBps,
+          completedAt: done,
         ),
       );
     }
@@ -254,6 +260,15 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
   void remove(String id) {
     rust.removeDownload(engine: ref.read(engineProvider), id: id);
     state = state.where((i) => i.id != id).toList();
+  }
+
+  /// Drops a finished download from the list and the engine's history; the
+  /// file stays where it is.
+  void removeCompleted(String id) {
+    if (id.isEmpty) return;
+    remove(id);
+    completedDownloads.removeWhere((d) => d.id == id);
+    _recordedComplete.remove(id);
   }
 
   /// Run [id] only during off-peak hours, or (`on == false`) as soon as a slot

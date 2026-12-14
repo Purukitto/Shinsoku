@@ -37,7 +37,31 @@ scope unless added later.
 - **Browser extension channel** — a token-protected loopback HTTP server in the Rust
   core (`core/src/capture/`), not native messaging: one fewer IPC hop, and no
   per-browser registry or manifest install. The extensions live in `extension/`
-  (Chromium and Firefox MV3) and pair with a single code.
+  (Chromium and Firefox MV3). Each browser makes its own key and asks to be let in;
+  the user says yes in the app (see the next entry). The app's single pairing code
+  still works, for an extension that can't ask.
+- **Getting the extension into the browser** — the desktop build carries it beside the
+  executable (CMake installs `extension/shared` with each manifest), and **Add to**
+  a browser in Settings hands it over. Neither engine lets an app install an extension
+  silently: Chromium takes one from outside its store only unpacked in Developer mode
+  (`--load-extension` is gone from branded builds, and a policy install needs a managed
+  machine), and Firefox keeps only add-ons Mozilla signed. So the release signs the
+  Firefox build on AMO as unlisted, which is self-distribution, not a listing, when
+  `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` are set, and the app opens that `.xpi` in the
+  browser for its one-click prompt. For Chromium the app copies the unpacked folder into
+  its data folder, which survives the app's folder being replaced, refreshes the copy
+  when the bundled one changes, opens the extensions page and highlights the folder to
+  drag. Pairing needs no paste, and nothing is handed out: the extension makes a
+  random key and `POST`s it to `/api/pair`; the app comes to the front and asks the
+  user, showing a code made from the key ("A3F-91C") that the extension shows too.
+  Let in, the key works like the token; **Forget** in Settings drops it. Only an
+  extension `Origin` at a loopback `Host` may ask (no web page, no DNS rebinding), one
+  browser at a time, and an ask lapses after two minutes. An earlier version opened a
+  ten-minute window after **Add to** in which `/api/pair` gave the app's token to the
+  first extension that asked; asking the user instead needs no window, works for an
+  extension added any way, and lets each browser be shut out on its own. CORS headers
+  go to extension origins only, for a Firefox that holds back host access. A store
+  listing would make the Chromium path one click as well and is still open.
 - **File integrity (MD5 / SHA-256)** — a streaming hash after completion in
   `core/src/storage/integrity.rs`. An optional expected digest, from the Add dialog or
   a capture payload, is verified; the algorithm is inferred from the digest length.
@@ -112,6 +136,19 @@ scope unless added later.
   extension leaves the browser's own download alone. Each item records the folder it
   was added to (`dest_dir`), so a second plan puts the file under that folder rather
   than inside the first plan's category subfolder.
+- **Expired links** — a fault of the link, not of the download, so the engine names it
+  and the app leads with the one fix. A segment that asks for part of a file and gets a
+  web page, or any answer but that part, fails with `FetchError::LinkExpired`: a host
+  that never served parts is planned as one segment, so it never asks. That, and HTTP
+  401, 403, 404 or 410, sets `link_expired` on the item (`needs_new_link` in
+  `core/src/engine/retry.rs`). The app then shows **Get a new link**, which opens the
+  page the download came from (its `Referer`) and the Refresh link dialog, rather than a
+  red error and **Retry**. Without the dialog open, a capture still lands on it:
+  `take_for_expired` matches a captured file to an expired download by name (ignoring
+  the ` (1)` a second copy gets, case and `%` escapes, and using the browser's file
+  name, since a signed link's URL often has none), and `refresh_url` checks the size,
+  so starting the download again on the site carries it on. No match, or a different
+  size, adds it as a new download.
 - **Starting at sign-in, and one copy at a time** — app-side, with the operating system
   as the source of truth: `app/lib/src/services/autostart_service.dart` writes the
   per-user `Run` key on Windows (an XDG autostart entry on Linux) and reads it back,

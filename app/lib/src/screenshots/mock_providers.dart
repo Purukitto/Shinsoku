@@ -130,6 +130,7 @@ final List<Override> screenshotOverrides = <Override>[
   globalSpeedHistoryProvider.overrideWith(_MockGlobalSpeed.new),
   settingsProvider.overrideWith(_MockSettings.new),
   captureProvider.overrideWith(_MockCapture.new),
+  browsersProvider.overrideWithValue(mockBrowsers),
   autostartServiceProvider.overrideWithValue(_MockAutostart()),
   // Detail screen's live poll — track the (mock) list instead of the engine.
   liveDownloadProvider.overrideWith(

@@ -11,11 +11,12 @@ abstract final class FileActions {
     await launchUrl(Uri.file(path));
   }
 
-  /// Selected in its folder, or the folder alone once the file has gone.
+  /// Selected in its folder, or the folder alone once the file has gone. Takes
+  /// a folder too.
   static Future<void> showInFolder(String path) async {
     if (path.isEmpty) return;
     final dir = File(path).parent;
-    if (!await File(path).exists()) {
+    if (await FileSystemEntity.type(path) == FileSystemEntityType.notFound) {
       if (await dir.exists()) await launchUrl(Uri.directory(dir.path));
       return;
     }

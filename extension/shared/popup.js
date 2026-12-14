@@ -52,7 +52,7 @@ async function send(stream, tab, s, btn) {
     } else if (res.status === 401) {
       btn.disabled = false;
       btn.textContent = 'Send';
-      setStatus('Bad token — re-pair in Options.', false);
+      setStatus('Shinsoku doesn’t know this browser any more: connect it again in Options.', false);
     } else {
       btn.disabled = false;
       btn.textContent = 'Send';
@@ -68,7 +68,7 @@ async function send(stream, tab, s, btn) {
 async function render() {
   const s = await loadSettings();
   if (!s.token) {
-    $('hint').textContent = 'Not paired yet — open Options and paste your pairing code.';
+    $('hint').textContent = 'Not connected yet: open Options and click Connect to Shinsoku.';
     return;
   }
   if (!s.enabled) {
