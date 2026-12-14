@@ -11,6 +11,8 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
 ### Added
 
 - **Add the browser extension from the app**, on Windows and Linux. With **Settings →
@@ -202,7 +204,8 @@ changes ship here.
 - Request headers attached to a download, including forwarded cookies, are stored in
   plain text in the app's data folder.
 
-[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Purukitto/Shinsoku/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Purukitto/Shinsoku/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Purukitto/Shinsoku/compare/v0.1.0...v0.2.1
 [0.1.0]: https://github.com/Purukitto/Shinsoku/releases/tag/v0.1.0
