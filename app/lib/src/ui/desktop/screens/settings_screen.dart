@@ -4,6 +4,7 @@ import 'package:file_selector_platform_interface/file_selector_platform_interfac
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../models/off_peak.dart';
 import '../../../platform.dart';
 import '../../../providers/autostart_provider.dart';
@@ -11,6 +12,7 @@ import '../../../providers/capture_provider.dart';
 import '../../../providers/downloads_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../rust/api.dart' as rust;
+import '../../../services/extension_installer.dart';
 import '../../../services/settings_service.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/text_styles.dart';
@@ -28,6 +30,10 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _showManual = false;
+
+  /// The last Add to browser, and when, so a pairing after it reads as done.
+  InstallResult? _install;
+  int _installAt = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -408,10 +414,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ],
           ),
           const SizedBox(height: 12),
+          _extensionInstall(status, running),
+          const SizedBox(height: 12),
           _detailField('Pairing code', cap.pairingCode, mono: true),
           const SizedBox(height: 9),
           Text(
-            'Open the Shinsoku extension’s options and paste this once — it fills everything.',
+            'Already have the extension? Paste this in its options once — it fills everything.',
             style: c.text.uiBase(color: c.low).copyWith(fontSize: 12),
           ),
           const SizedBox(height: 12),
@@ -442,6 +450,190 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ],
         ],
       ),
+    );
+  }
+
+  /// A button per browser found. The extension pairs itself while the window
+  /// [CaptureNotifier.openPairing] opens is up, so there is nothing to paste.
+  Widget _extensionInstall(rust.CaptureStatus? status, bool running) {
+    final c = context.colors;
+    final browsers = ref.watch(browsersProvider);
+    final install = _install;
+    final paired = install != null && (status?.pairedMs ?? 0) >= _installAt;
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: c.bg0,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.line),
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'EXTENSION',
+            style: c.text.monoXs(color: c.low).copyWith(fontSize: 10, letterSpacing: 0.08 * 10),
+          ),
+          const SizedBox(height: 10),
+          if (browsers.isEmpty)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'No supported browser found here. The extension for Chrome, Edge, Brave '
+                    'and Firefox is on the release page.',
+                    style: c.text.uiBase(color: c.mid).copyWith(fontSize: 12.5),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                SBtn(
+                  size: BtnSize.sm,
+                  icon: Icons.open_in_new_rounded,
+                  onPressed: () => launchUrl(
+                    Uri.https('github.com', '/Purukitto/Shinsoku/releases/latest'),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                  child: const Text('Release page'),
+                ),
+              ],
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final b in browsers)
+                  SBtn(
+                    size: BtnSize.sm,
+                    kind: b.isDefault ? BtnKind.primary : BtnKind.ghost,
+                    icon: Icons.extension_outlined,
+                    disabled: !running,
+                    onPressed: () => _addTo(b),
+                    child: Text('Add to ${b.name}'),
+                  ),
+              ],
+            ),
+          if (install != null) ...[
+            const SizedBox(height: 12),
+            if (paired) _pairedNote(install.browser) else _installSteps(install),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _addTo(Browser b) async {
+    final at = DateTime.now().millisecondsSinceEpoch;
+    ref.read(captureProvider.notifier).openPairing();
+    try {
+      final result = await ExtensionInstaller.install(b);
+      if (mounted) {
+        setState(() {
+          _install = result;
+          _installAt = at;
+        });
+      }
+    } on Exception {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text('Couldn’t open ${b.name}. Try another browser.')));
+    }
+  }
+
+  Widget _pairedNote(Browser b) {
+    final c = context.colors;
+    return Row(
+      children: [
+        Icon(Icons.check_circle_rounded, size: 15, color: c.mint),
+        const SizedBox(width: 8),
+        Text(
+          'Paired with ${b.name}. Its downloads now come here.',
+          style: c.text.uiBase(color: c.mint).copyWith(fontSize: 12.5),
+        ),
+      ],
+    );
+  }
+
+  /// What's left to do in the browser; the extension pairs itself after.
+  Widget _installSteps(InstallResult r) {
+    final c = context.colors;
+    final name = r.browser.name;
+    final body = c.text.uiBase(color: c.mid).copyWith(fontSize: 12.5, height: 1.45);
+    final strong = body.copyWith(color: c.hi, fontWeight: FontWeight.w500);
+    Widget step(int n, List<InlineSpan> spans) => Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 18,
+            child: Text('$n', style: c.text.monoSm(color: c.accent).copyWith(fontSize: 12)),
+          ),
+          Expanded(
+            child: Text.rich(TextSpan(children: spans), style: body),
+          ),
+        ],
+      ),
+    );
+    final waiting = Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Text(
+        'It pairs with Shinsoku by itself — this turns green when it has.',
+        style: c.text.uiBase(color: c.low).copyWith(fontSize: 12),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: switch (r.step) {
+        InstallStep.confirm => [
+          step(1, [
+            TextSpan(text: '$name is asking to add Shinsoku Capture. Click '),
+            TextSpan(text: 'Add', style: strong),
+            const TextSpan(text: '.'),
+          ]),
+          waiting,
+        ],
+        InstallStep.loadUnpacked => [
+          Text('In the $name tab that just opened:', style: body),
+          step(1, [
+            const TextSpan(text: 'Turn on '),
+            TextSpan(text: 'Developer mode', style: strong),
+            const TextSpan(text: '.'),
+          ]),
+          step(2, [
+            const TextSpan(text: 'Drag the highlighted '),
+            TextSpan(text: 'chromium', style: strong),
+            const TextSpan(text: ' folder onto the page, or click '),
+            TextSpan(text: 'Load unpacked', style: strong),
+            const TextSpan(text: ' and paste its path — it’s copied.'),
+          ]),
+          const SizedBox(height: 10),
+          _detailField('Folder', r.path, mono: true),
+          waiting,
+        ],
+        InstallStep.loadTemporary => [
+          Text(
+            '$name keeps only signed add-ons, and this build has no signed copy, so it '
+            'can load it until $name restarts:',
+            style: body,
+          ),
+          step(1, [
+            const TextSpan(text: 'In the tab that just opened, click '),
+            TextSpan(text: 'Load Temporary Add-on', style: strong),
+            const TextSpan(text: '.'),
+          ]),
+          step(2, [
+            const TextSpan(text: 'Paste the path of '),
+            TextSpan(text: 'manifest.json', style: strong),
+            const TextSpan(text: ' — it’s copied — and open it.'),
+          ]),
+          const SizedBox(height: 10),
+          _detailField('Manifest', r.path, mono: true),
+          waiting,
+        ],
+      },
     );
   }
 

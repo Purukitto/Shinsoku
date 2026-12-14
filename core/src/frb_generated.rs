@@ -38,7 +38,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.9.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 2113614098;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1757077099;
 
 // Section: executor
 
@@ -498,6 +498,58 @@ fn wire__crate__api__link_wait_impl(
                 }
                 let api_engine_guard = api_engine_guard.unwrap();
                 let output_ok = Result::<_, ()>::Ok(crate::api::link_wait(&*api_engine_guard))?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__open_capture_pairing_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "open_capture_pairing",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_engine = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ShinsokuEngine>,
+            >>::sse_decode(&mut deserializer);
+            let api_secs = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_engine_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_engine,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_engine_guard = Some(api_engine.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_engine_guard = api_engine_guard.unwrap();
+                let output_ok = Result::<_, ()>::Ok(crate::api::open_capture_pairing(
+                    &*api_engine_guard,
+                    api_secs,
+                ))?;
                 Ok(output_ok)
             })())
         },
@@ -1355,11 +1407,13 @@ impl SseDecode for crate::api::CaptureStatus {
         let mut var_port = <u16>::sse_decode(deserializer);
         let mut var_lastSeenMs = <i64>::sse_decode(deserializer);
         let mut var_captures = <u32>::sse_decode(deserializer);
+        let mut var_pairedMs = <i64>::sse_decode(deserializer);
         return crate::api::CaptureStatus {
             running: var_running,
             port: var_port,
             last_seen_ms: var_lastSeenMs,
             captures: var_captures,
+            paired_ms: var_pairedMs,
         };
     }
 }
@@ -1738,9 +1792,9 @@ fn pde_ffi_dispatcher_primary_impl(
         6 => wire__crate__api__get_download_impl(port, ptr, rust_vec_len, data_len),
         7 => wire__crate__api__get_downloads_impl(port, ptr, rust_vec_len, data_len),
         8 => wire__crate__api__get_progress_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__probe_url_impl(port, ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__refresh_download_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__subscribe_progress_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__probe_url_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__refresh_download_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__subscribe_progress_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1759,18 +1813,19 @@ fn pde_ffi_dispatcher_sync_impl(
         4 => wire__crate__api__capture_status_impl(ptr, rust_vec_len, data_len),
         5 => wire__crate__api__create_engine_impl(ptr, rust_vec_len, data_len),
         9 => wire__crate__api__link_wait_impl(ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__pause_download_impl(ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__remove_download_impl(ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__resume_download_impl(ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__set_capture_dir_impl(ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__set_categorize_impl(ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__set_max_connections_impl(ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__set_max_simultaneous_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__set_off_peak_impl(ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__set_scheduled_impl(ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__set_speed_limit_bps_impl(ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__start_capture_server_impl(ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__stop_capture_server_impl(ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__open_capture_pairing_impl(ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__pause_download_impl(ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__remove_download_impl(ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__resume_download_impl(ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__set_capture_dir_impl(ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__set_categorize_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__set_max_connections_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__set_max_simultaneous_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__set_off_peak_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__set_scheduled_impl(ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__set_speed_limit_bps_impl(ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__start_capture_server_impl(ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__stop_capture_server_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1800,6 +1855,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::CaptureStatus {
             self.port.into_into_dart().into_dart(),
             self.last_seen_ms.into_into_dart().into_dart(),
             self.captures.into_into_dart().into_dart(),
+            self.paired_ms.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2052,6 +2108,7 @@ impl SseEncode for crate::api::CaptureStatus {
         <u16>::sse_encode(self.port, serializer);
         <i64>::sse_encode(self.last_seen_ms, serializer);
         <u32>::sse_encode(self.captures, serializer);
+        <i64>::sse_encode(self.paired_ms, serializer);
     }
 }
 

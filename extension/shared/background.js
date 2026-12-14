@@ -14,6 +14,28 @@ const log = (...a) => console.log('[Shinsoku]', ...a);
 log('background loaded; downloads API:', typeof api?.downloads,
   'onCreated:', typeof api?.downloads?.onCreated);
 
+// Pair with the app on install: it opens a short pairing window when the user
+// clicks "Add to browser" there. Otherwise open the options to paste the code.
+api.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === 'install' || reason === 'update') connect(reason === 'install').catch(() => {});
+});
+
+// Say hello at browser start so the app shows this browser as connected.
+api.runtime.onStartup.addListener(() => {
+  connect(false).catch(() => {});
+});
+
+async function connect(openOptionsIfUnpaired) {
+  const s = await loadSettings();
+  if (s.token && (await ping(s)) === 'ok') return;
+  if (await autoPair()) {
+    log('paired with Shinsoku');
+    notify('Connected to Shinsoku', 'Downloads from this browser now go to Shinsoku.');
+    return;
+  }
+  if (openOptionsIfUnpaired && !s.token) api.runtime.openOptionsPage();
+}
+
 api.downloads.onCreated.addListener((item) => {
   log('onCreated', { id: item.id, url: item.url, finalUrl: item.finalUrl, size: item.fileSize });
   handleDownload(item).catch((e) => console.error('[Shinsoku] capture error', e));

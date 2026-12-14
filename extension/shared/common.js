@@ -26,6 +26,59 @@ function endpoint(s, path) {
   return `http://${s.host}:${s.port}${path}`;
 }
 
+// The app falls back to the next free port above its default, up to this many.
+const PAIR_PORTS = 16;
+
+// Fetch the token from a running Shinsoku. The app only answers for a short
+// while after "Add to browser" in its Settings, so this is a no-op otherwise.
+// Probes in parallel: a refused loopback connect is slow on Windows.
+async function autoPair() {
+  const s = await loadSettings();
+  const ports = new Set([Number(s.port) || DEFAULTS.port]);
+  for (let i = 0; i < PAIR_PORTS; i++) ports.add(DEFAULTS.port + i);
+  try {
+    const { port, token } = await Promise.any(
+      [...ports].map(async (port) => {
+        const res = await fetch(`http://127.0.0.1:${port}/api/pair`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(String(res.status));
+        const j = await res.json();
+        if (j.app !== 'shinsoku' || !j.token) throw new Error('not shinsoku');
+        return { port, token: j.token };
+      }),
+    );
+    const next = { ...s, enabled: true, host: '127.0.0.1', port, token };
+    await saveSettings(next);
+    return next;
+  } catch {
+    return null;
+  }
+}
+
+// 'ok', 'unauthorized' or 'unreachable'. A success also shows the app this
+// browser as connected.
+async function ping(s) {
+  try {
+    const res = await fetch(endpoint(s, '/api/ping'), {
+      headers: { 'X-Shinsoku-Token': s.token },
+      cache: 'no-store',
+    });
+    if (res.ok) return 'ok';
+    return res.status === 401 ? 'unauthorized' : 'unreachable';
+  } catch {
+    return 'unreachable';
+  }
+}
+
+// Firefox may install an MV3 add-on without its host permissions; without them
+// cookies can't be read and loopback fetches fail.
+async function hasSiteAccess() {
+  try {
+    return await api.permissions.contains({ origins: ['<all_urls>'] });
+  } catch {
+    return true;
+  }
+}
+
 // Per-tab session-storage key for detected HLS streams (background ↔ popup).
 function streamKey(tabId) {
   return `streams_${tabId}`;

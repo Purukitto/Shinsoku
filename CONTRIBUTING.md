@@ -242,6 +242,26 @@ to build when it disagrees with the manifests or the changelog.
 5. **Upload the Play bundle** (`Shinsoku-0.2.0-play.aab`, from the run's artifacts) in
    the Play Console when the release should reach Google Play too.
 
+### Signing the Firefox extension
+
+Firefox and its forks keep only add-ons Mozilla signed. When two repository secrets
+hold an [AMO API key](https://addons.mozilla.org/developers/addon/api/key/), the
+Windows job signs each version as **unlisted** (self-distributed: signed, never shown
+on the add-ons site), attaches `Shinsoku-Capture-X.Y.Z-firefox.xpi` to the draft and
+bundles it in the Windows and Linux builds, where **Add to** a Firefox-based browser
+installs it in one click. Without them the release ships the unsigned zip only, with a
+warning in the run.
+
+| Secret | Value |
+| --- | --- |
+| `AMO_JWT_ISSUER` | The key's JWT issuer |
+| `AMO_JWT_SECRET` | The key's JWT secret |
+
+AMO signs each version once, so rebuilding a tag reuses the `.xpi` already in its draft.
+To sign by hand, for example to try the one-click install on a local build,
+`./extension/sign.ps1` asks for the same key and puts the `.xpi` where the app
+bundles it.
+
 ### The Android signing key
 
 The Android job refuses to build without the release key: an APK signed with the debug

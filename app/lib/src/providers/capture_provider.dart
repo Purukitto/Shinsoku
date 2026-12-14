@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../rust/api.dart' as rust;
 import '../services/capture_service.dart';
+import '../services/extension_installer.dart';
 import 'downloads_provider.dart';
 
 /// Live state of the browser-capture server. [port] is the actually-bound port
@@ -57,7 +59,17 @@ class CaptureNotifier extends Notifier<CaptureState> {
     final cfg = await CaptureService.load();
     state = CaptureState(enabled: cfg.enabled, running: false, port: cfg.port, token: cfg.token);
     if (cfg.enabled) await _start();
+    unawaited(ExtensionInstaller.refreshStaged());
   }
+
+  /// How long an extension may take to ask for the token after Add to browser:
+  /// enough to turn on Developer mode and load a folder.
+  static const pairingWindow = Duration(minutes: 10);
+
+  /// Lets the next extension that asks pair itself, for [pairingWindow].
+  bool openPairing() =>
+      state.running &&
+      rust.openCapturePairing(engine: ref.read(engineProvider), secs: pairingWindow.inSeconds);
 
   /// Start the engine's capture server on the configured port. The engine may
   /// fall back to a nearby port if taken; persist whatever it bound so the
@@ -94,6 +106,11 @@ class CaptureNotifier extends Notifier<CaptureState> {
 }
 
 final captureProvider = NotifierProvider<CaptureNotifier, CaptureState>(CaptureNotifier.new);
+
+/// Browsers on this machine the extension can be added to, the default first.
+final browsersProvider = Provider<List<Browser>>(
+  (ref) => ExtensionInstaller.available ? ExtensionInstaller.findBrowsers() : const [],
+);
 
 /// Polls live server activity (last-seen + capture count) while watched, so the
 /// Settings panel can show "Browser connected". Auto-disposes when not visible.

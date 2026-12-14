@@ -53,6 +53,24 @@ async function testConnection(s) {
   }
 }
 
+async function showAccess() {
+  $('access').hidden = await hasSiteAccess();
+}
+
+$('grant').addEventListener('click', async () => {
+  try {
+    await api.permissions.request({ origins: ['<all_urls>'] });
+  } catch {}
+  await showAccess();
+  if (!$('access').hidden) return;
+  // the pairing fetch needed this access, so try again now
+  const s = await loadSettings();
+  if (!s.token && (await autoPair())) {
+    await restore();
+    setStatus('Paired with Shinsoku.', true);
+  }
+});
+
 // Decode a `shnsk_<base64(JSON)>` pairing code into {host, port, token}.
 function decodePairingCode(code) {
   const m = /^shnsk_(.+)$/.exec((code || '').trim());
@@ -92,4 +110,17 @@ $('save').addEventListener('click', async () => {
 
 $('test').addEventListener('click', () => testConnection(readForm()));
 
-restore();
+async function init() {
+  await restore();
+  await showAccess();
+  const s = await loadSettings();
+  if (s.token) return;
+  if (await autoPair()) {
+    await restore();
+    setStatus('Paired with Shinsoku.', true);
+  } else {
+    setStatus('Not paired yet — paste the pairing code from Shinsoku.', false);
+  }
+}
+
+init();

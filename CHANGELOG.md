@@ -11,6 +11,26 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- **Add the browser extension from the app**, on Windows and Linux. With **Settings →
+  Capture → Browser integration** on, Shinsoku shows a button for each browser it finds
+  (Chrome, Edge, Brave, Vivaldi, Firefox, Zen, LibreWolf, Floorp, Waterfox), your
+  default first. It opens the browser where the extension goes in, and the extension
+  pairs with Shinsoku by itself, with no code to paste; Settings says when it has.
+  Firefox-based browsers ask once to add it when the build carries a signed copy.
+  Chromium-based ones need **Developer mode** turned on and the folder Shinsoku shows
+  dragged onto the page, since they only take extensions from their store otherwise.
+  The extension's folder lives with Shinsoku's data, so updating the app updates it
+  the next time the browser starts.
+
+### Changed
+
+- The extension opens its options when it is installed without being paired, asks
+  Firefox and Zen for the site access it needs when they haven't granted it, and tells
+  Shinsoku it is there when the browser starts, so Settings shows it as connected
+  before the first download.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added

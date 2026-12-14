@@ -156,6 +156,11 @@ int startCaptureServer({
 void setCaptureDir({required ShinsokuEngine engine, required String destDir}) =>
     RustLib.instance.api.crateApiSetCaptureDir(engine: engine, destDir: destDir);
 
+/// Let the next extension that asks pair itself, within `secs`. False while the
+/// server is stopped.
+bool openCapturePairing({required ShinsokuEngine engine, required int secs}) =>
+    RustLib.instance.api.crateApiOpenCapturePairing(engine: engine, secs: secs);
+
 void stopCaptureServer({required ShinsokuEngine engine}) =>
     RustLib.instance.api.crateApiStopCaptureServer(engine: engine);
 
@@ -167,21 +172,29 @@ abstract class ShinsokuEngine implements RustOpaqueInterface {}
 
 /// Live capture state for the UI. `last_seen_ms` is 0 until a browser first
 /// authenticates this session; once non-zero, an extension is paired.
+/// `paired_ms` is when an extension last paired through the pairing window.
 class CaptureStatus {
   final bool running;
   final int port;
   final PlatformInt64 lastSeenMs;
   final int captures;
+  final PlatformInt64 pairedMs;
 
   const CaptureStatus({
     required this.running,
     required this.port,
     required this.lastSeenMs,
     required this.captures,
+    required this.pairedMs,
   });
 
   @override
-  int get hashCode => running.hashCode ^ port.hashCode ^ lastSeenMs.hashCode ^ captures.hashCode;
+  int get hashCode =>
+      running.hashCode ^
+      port.hashCode ^
+      lastSeenMs.hashCode ^
+      captures.hashCode ^
+      pairedMs.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -191,7 +204,8 @@ class CaptureStatus {
           running == other.running &&
           port == other.port &&
           lastSeenMs == other.lastSeenMs &&
-          captures == other.captures;
+          captures == other.captures &&
+          pairedMs == other.pairedMs;
 }
 
 /// The download waiting for a captured link, and why the last link sent to it

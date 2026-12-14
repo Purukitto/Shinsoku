@@ -38,6 +38,21 @@ scope unless added later.
   core (`core/src/capture/`), not native messaging: one fewer IPC hop, and no
   per-browser registry or manifest install. The extensions live in `extension/`
   (Chromium and Firefox MV3) and pair with a single code.
+- **Getting the extension into the browser** — the desktop build carries it beside the
+  executable (CMake installs `extension/shared` with each manifest), and **Add to**
+  a browser in Settings hands it over. Neither engine lets an app install an extension
+  silently: Chromium takes one from outside its store only unpacked in Developer mode
+  (`--load-extension` is gone from branded builds, and a policy install needs a managed
+  machine), and Firefox keeps only add-ons Mozilla signed. So the release signs the
+  Firefox build on AMO as unlisted, which is self-distribution, not a listing, when
+  `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` are set, and the app opens that `.xpi` in the
+  browser for its one-click prompt. For Chromium the app copies the unpacked folder into
+  its data folder, which survives the app's folder being replaced, refreshes the copy
+  when the bundled one changes, opens the extensions page and highlights the folder to
+  drag. Pairing needs no paste: the click opens a ten-minute window in which
+  `/api/pair` gives the token once, only to a loopback `Host` (no DNS rebinding) and an
+  extension `Origin` or none (no web page). A store listing would make the Chromium path
+  one click as well and is still open.
 - **File integrity (MD5 / SHA-256)** — a streaming hash after completion in
   `core/src/storage/integrity.rs`. An optional expected digest, from the Add dialog or
   a capture payload, is verified; the algorithm is inferred from the digest length.

@@ -30,8 +30,24 @@ python tool/gen_ext_icons.py   # one-time: generate icons/ (needs Pillow + numpy
 ```
 
 `build.ps1 -Zip` also produces `dist/chromium.zip` / `dist/firefox.zip`.
+`sign.ps1` signs the Firefox build on AMO with your API key (unlisted) into
+`dist/shinsoku-capture.xpi`, which the app bundles for one-click installs.
 
-## Load it
+## From the app
+
+On Windows and Linux, **Settings → Capture → Add to** *your browser* in Shinsoku does
+the rest of this page for you: it opens the browser where the extension goes in, and the
+extension pairs itself through a short pairing window the click opens (see below).
+
+- **Firefox, Zen and other Firefox-based browsers** ask once to add the signed copy, in
+  builds that carry one (`extension/shinsoku-capture.xpi` beside the app). Without it
+  they can only load it as a temporary add-on, which they forget on restart.
+- **Chrome, Edge, Brave and Vivaldi** take extensions from outside their store only
+  in **Developer mode**: turn it on, then drag the folder Shinsoku highlights onto the
+  page. Shinsoku keeps that folder with its own data and refreshes it when the app
+  updates, so the browser loads the new version on its next start.
+
+## Load it by hand
 
 - **Chrome / Edge / Brave:** `chrome://extensions` → enable *Developer mode* →
   *Load unpacked* → select `dist/chromium`.
@@ -41,6 +57,15 @@ python tool/gen_ext_icons.py   # one-time: generate icons/ (needs Pillow + numpy
   allow access to all sites so cookies can be read for any download domain.
 
 ## Pair with the app
+
+Added from the app, the extension pairs itself: for ten minutes after **Add to** a
+browser, the app answers `GET /api/pair` once with its token. It answers only a request
+addressed to `127.0.0.1` or `localhost` whose `Origin`, if any, is an extension's, so
+neither a web page nor a DNS-rebound one can read it. The extension asks on install, on
+browser start and when its options open, trying the saved port and the sixteen from
+7878 up.
+
+Otherwise, paste the pairing code:
 
 1. In Shinsoku: **Settings → Capture → Browser integration** → turn it on.
 2. Click **Copy** next to the **Pairing code**.

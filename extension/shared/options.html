@@ -45,11 +45,22 @@
     details { margin-bottom: 16px; }
     summary { color: var(--mid); cursor: pointer; font-size: 12.5px; padding: 4px 0; }
     details[open] summary { margin-bottom: 12px; }
+    .access {
+      border: 1px solid #6b5520; background: #2a2414; color: #f4d58d;
+      border-radius: 10px; padding: 12px 14px; margin-bottom: 20px; font-size: 12.5px;
+      display: flex; align-items: center; gap: 12px; justify-content: space-between;
+    }
+    .access[hidden] { display: none; }
   </style>
 </head>
 <body>
   <h1>Shinsoku Capture</h1>
-  <p class="sub">Hand browser downloads to the Shinsoku app. Copy the endpoint and token from Shinsoku → Settings → Capture.</p>
+  <p class="sub">Hand browser downloads to the Shinsoku app. Added from Shinsoku (Settings → Capture → Add to…), this extension pairs itself; otherwise paste the pairing code from there below.</p>
+
+  <div class="access" id="access" hidden>
+    <span>Shinsoku needs access to all sites to read download cookies and reach the app.</span>
+    <button id="grant">Allow</button>
+  </div>
 
   <div class="switch">
     <input type="checkbox" id="enabled" />

@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import '../models/download_item.dart';
 import '../providers/capture_provider.dart';
 import '../rust/api.dart' as rust;
+import '../services/extension_installer.dart';
 import '../services/settings_service.dart';
 
 /// Pleasant, deterministic throughput waveform around [base] bytes/s.
@@ -251,7 +252,20 @@ final rust.CaptureStatus mockCaptureStatus = rust.CaptureStatus(
   port: _mockPort,
   lastSeenMs: DateTime.now().millisecondsSinceEpoch - 30000,
   captures: 12,
+  pairedMs: 0,
 );
+
+/// Add-to-browser buttons, the same on every machine.
+const List<Browser> mockBrowsers = [
+  Browser(
+    name: 'Firefox',
+    exe: 'firefox',
+    engine: BrowserEngine.gecko,
+    scheme: 'about',
+    isDefault: true,
+  ),
+  Browser(name: 'Chrome', exe: 'chrome', engine: BrowserEngine.chromium, scheme: 'chrome'),
+];
 
 /// Hero sparkline; peaks near the summed live throughput.
 final List<int> mockGlobalSpeed = _wave(70700000);

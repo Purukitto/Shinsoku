@@ -294,6 +294,19 @@ pub fn set_capture_dir(engine: &ShinsokuEngine, dest_dir: String) {
     }
 }
 
+/// Let the next extension that asks pair itself, within `secs`. False while the
+/// server is stopped.
+#[frb(sync)]
+pub fn open_capture_pairing(engine: &ShinsokuEngine, secs: u32) -> bool {
+    match engine.capture.lock().unwrap().as_ref() {
+        Some(h) => {
+            h.open_pairing(secs);
+            true
+        }
+        None => false,
+    }
+}
+
 #[frb(sync)]
 pub fn stop_capture_server(engine: &ShinsokuEngine) {
     *engine.capture.lock().unwrap() = None;
@@ -301,23 +314,26 @@ pub fn stop_capture_server(engine: &ShinsokuEngine) {
 
 /// Live capture state for the UI. `last_seen_ms` is 0 until a browser first
 /// authenticates this session; once non-zero, an extension is paired.
+/// `paired_ms` is when an extension last paired through the pairing window.
 pub struct CaptureStatus {
     pub running: bool,
     pub port: u16,
     pub last_seen_ms: i64,
     pub captures: u32,
+    pub paired_ms: i64,
 }
 
 #[frb(sync)]
 pub fn capture_status(engine: &ShinsokuEngine) -> CaptureStatus {
     match engine.capture.lock().unwrap().as_ref() {
         Some(h) => {
-            let (last_seen_ms, captures) = h.stats();
+            let a = h.stats();
             CaptureStatus {
                 running: true,
                 port: h.port,
-                last_seen_ms,
-                captures,
+                last_seen_ms: a.last_seen_ms,
+                captures: a.captures,
+                paired_ms: a.paired_ms,
             }
         }
         None => CaptureStatus {
@@ -325,6 +341,7 @@ pub fn capture_status(engine: &ShinsokuEngine) -> CaptureStatus {
             port: 0,
             last_seen_ms: 0,
             captures: 0,
+            paired_ms: 0,
         },
     }
 }

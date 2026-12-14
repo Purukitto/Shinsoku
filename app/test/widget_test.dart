@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shinsoku/src/models/download_item.dart';
+import 'package:shinsoku/src/platform.dart';
 import 'package:shinsoku/src/providers/autostart_provider.dart';
 import 'package:shinsoku/src/providers/capture_provider.dart';
 import 'package:shinsoku/src/providers/downloads_provider.dart';
@@ -12,6 +13,7 @@ import 'package:shinsoku/src/providers/settings_provider.dart';
 import 'package:shinsoku/src/providers/version_provider.dart';
 import 'package:shinsoku/src/rust/api.dart' as rust;
 import 'package:shinsoku/src/services/autostart_service.dart';
+import 'package:shinsoku/src/services/extension_installer.dart';
 import 'package:shinsoku/src/services/settings_service.dart';
 import 'package:shinsoku/src/services/version_service.dart';
 import 'package:shinsoku/src/ui/desktop/screens/detail_screen.dart';
@@ -659,6 +661,65 @@ void main() {
     expect(asked, isFalse);
     expect(find.text('Link copied — download?'), findsNothing);
   });
+
+  testWidgets('Settings offers the extension for each browser, the default first', (tester) async {
+    await _pumpCaptureSettings(tester, const [
+      Browser(
+        name: 'Zen',
+        exe: 'zen',
+        engine: BrowserEngine.gecko,
+        scheme: 'about',
+        isDefault: true,
+      ),
+      Browser(name: 'Edge', exe: 'msedge', engine: BrowserEngine.chromium, scheme: 'edge'),
+    ]);
+
+    final zen = find.text('Add to Zen');
+    final edge = find.text('Add to Edge');
+    expect(zen, findsOneWidget);
+    expect(edge, findsOneWidget);
+    expect(tester.getTopLeft(zen).dx, lessThan(tester.getTopLeft(edge).dx));
+    expect(find.text('Release page'), findsNothing);
+  }, skip: !isDesktop);
+
+  testWidgets('Settings points to the release page with no browser to add to', (tester) async {
+    await _pumpCaptureSettings(tester, const []);
+
+    expect(find.textContaining('Add to'), findsNothing);
+    expect(find.text('Release page'), findsOneWidget);
+  }, skip: !isDesktop);
+}
+
+Future<void> _pumpCaptureSettings(WidgetTester tester, List<Browser> browsers) async {
+  tester.view.physicalSize = const Size(1000, 2600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        settingsProvider.overrideWith(_FakeSettings.new),
+        captureProvider.overrideWith(() => _FakeCapture(running: true)),
+        captureStatusProvider.overrideWith(
+          (ref) => Stream.value(
+            const rust.CaptureStatus(
+              running: true,
+              port: 7878,
+              lastSeenMs: 0,
+              captures: 0,
+              pairedMs: 0,
+            ),
+          ),
+        ),
+        browsersProvider.overrideWithValue(browsers),
+        autostartServiceProvider.overrideWithValue(_FakeAutostart()),
+        downloadDirProvider.overrideWith((ref) async => '/downloads'),
+      ],
+      child: const MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: SettingsScreen())),
+      ),
+    ),
+  );
+  await tester.pump();
 }
 
 /// The phone shell over fakes, as on a phone.

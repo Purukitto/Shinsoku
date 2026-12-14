@@ -95,7 +95,8 @@ Grab the build from the [latest release](https://github.com/Purukitto/Shinsoku/r
 | `Shinsoku-x.y.z-android-arm64-v8a.apk` | The Android app, for almost every phone. `armeabi-v7a` is for older 32-bit phones and `x86_64` for emulators and Chromebooks. |
 | `Shinsoku-x.y.z-linux-x64.tar.gz` | The Linux app. Unpack anywhere and run `shinsoku`. |
 | `Shinsoku-Capture-x.y.z-chromium.zip` | Browser extension for Chrome, Edge and Brave. |
-| `Shinsoku-Capture-x.y.z-firefox.zip` | Browser extension for Firefox. |
+| `Shinsoku-Capture-x.y.z-firefox.zip` | Browser extension for Firefox, unpacked. |
+| `Shinsoku-Capture-x.y.z-firefox.xpi` | Browser extension for Firefox and Zen, signed, in releases that carry it. Open it in the browser to add it. |
 | `SHA256SUMS.txt` | Checksums for all of the above. |
 
 Windows 10 or 11, x64. Like any Flutter desktop app it needs the Microsoft Visual C++
@@ -191,9 +192,12 @@ does it cancel the browser's own download, so with Shinsoku closed nothing is lo
 also watches for HLS playlists and counts them on its toolbar icon — click it and
 **Send** a stream to download it as one file.
 
-Turn on **Settings → Capture → Browser integration**, copy the pairing code, paste it
-into the extension's options. Full instructions, including Firefox's host-permission
-step, are in [extension/README.md](extension/README.md).
+Turn on **Settings → Capture → Browser integration**, then click **Add to** your
+browser there: Shinsoku opens the browser where the extension goes in, and the extension
+pairs itself. Firefox-based browsers ask once to add the signed copy; Chromium-based
+ones need **Developer mode** and the extension's folder dragged onto the page. Already
+have the extension? Paste the pairing code into its options instead. Full
+instructions are in [extension/README.md](extension/README.md).
 
 ### HLS streams
 
@@ -219,7 +223,10 @@ Five things are worth stating plainly:
   folder to reset Shinsoku.
 - **The capture server.** It listens on `127.0.0.1` only (port 7878 unless taken), and
   refuses any request without the pairing token. It sends no CORS headers, so web pages
-  cannot call it; only the extension, through its host permission, can.
+  cannot call it; only the extension, through its host permission, can. The one
+  exception is pairing: for ten minutes after you click **Add to** a browser, it gives
+  the token once to the first extension that asks, and never to a web page or to a
+  request addressed to anything but `127.0.0.1`.
 - **The clipboard.** Read only while **Clipboard monitor** is on, and only checked for a
   single `http(s)` URL. Nothing read leaves the machine. On Android it is read only
   when Shinsoku comes to the front and something new was copied, and not when Android
@@ -365,8 +372,9 @@ The goal for 1.0 is a complete download manager on Android and on desktop;
 
 - An installer, and code signing so SmartScreen stops warning. On Linux, a
   distribution package (AppImage, Flatpak or `.deb`).
-- Store listings for the extension. Chromium loads it unpacked in developer mode;
-  Firefox loads it as a temporary add-on, which it forgets on restart.
+- Store listings for the extension. Chromium loads it unpacked in developer mode.
+  Firefox needs the signed copy, which a release carries only once it is signed;
+  without one, Firefox loads it as a temporary add-on, which it forgets on restart.
 - Queue priorities and per-download speed limits. Every download shares one global
   limit.
 - FTP and BitTorrent. **Cap upload / seeding** in Settings is saved but has no effect

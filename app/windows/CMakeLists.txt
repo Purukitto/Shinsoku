@@ -101,6 +101,21 @@ install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
 install(FILES "${SHINSOKU_RUST_DLL}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
+# The browser extension, unpacked per browser, for Settings > Capture > Add to
+# browser. A release build adds the signed Firefox package when it has one.
+get_filename_component(SHINSOKU_EXTENSION_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../extension" ABSOLUTE)
+install(CODE "
+  file(REMOVE_RECURSE \"${CMAKE_INSTALL_PREFIX}/extension\")
+  " COMPONENT Runtime)
+foreach(browser chromium firefox)
+  install(DIRECTORY "${SHINSOKU_EXTENSION_DIR}/shared/"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}/extension/${browser}" COMPONENT Runtime)
+  install(FILES "${SHINSOKU_EXTENSION_DIR}/${browser}/manifest.json"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}/extension/${browser}" COMPONENT Runtime)
+endforeach()
+install(FILES "${SHINSOKU_EXTENSION_DIR}/dist/shinsoku-capture.xpi"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/extension" COMPONENT Runtime OPTIONAL)
+
 if(PLUGIN_BUNDLED_LIBRARIES)
   install(FILES "${PLUGIN_BUNDLED_LIBRARIES}"
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"

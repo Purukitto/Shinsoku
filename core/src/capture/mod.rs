@@ -6,6 +6,11 @@
 //! `X-Shinsoku-Token`, and no permissive CORS headers are emitted — a web page
 //! can't send the custom token header cross-origin (preflight fails), while an
 //! extension holding `127.0.0.1` host permission bypasses CORS.
+//!
+//! Pairing: `/api/pair` hands out the token without one, but only during a
+//! short window the user opens from the app, only once, and only to a request
+//! whose Host is loopback (no DNS rebinding) and whose Origin, if any, is an
+//! extension's (no web page).
 
 use std::io;
 use std::net::{Ipv4Addr, TcpListener as StdListener};
@@ -13,6 +18,7 @@ use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
 
 use axum::extract::State;
+use axum::http::header::{HOST, ORIGIN};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -36,6 +42,8 @@ struct AppState {
     token: Arc<String>,
     dest_dir: Arc<RwLock<String>>,
     stats: Arc<CaptureStats>,
+    /// Epoch ms the pairing window closes at; 0 when closed.
+    pair_until: Arc<AtomicI64>,
 }
 
 impl AppState {
@@ -54,24 +62,38 @@ impl AppState {
 struct CaptureStats {
     last_seen_ms: AtomicI64,
     captures: AtomicU32,
+    paired_ms: AtomicI64,
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
 }
 
 impl CaptureStats {
     fn touch(&self) {
-        self.last_seen_ms
-            .store(chrono::Utc::now().timestamp_millis(), Ordering::Relaxed);
+        self.last_seen_ms.store(now_ms(), Ordering::Relaxed);
     }
 
     fn record_capture(&self) {
         self.captures.fetch_add(1, Ordering::Relaxed);
     }
 
-    fn snapshot(&self) -> (i64, u32) {
-        (
-            self.last_seen_ms.load(Ordering::Relaxed),
-            self.captures.load(Ordering::Relaxed),
-        )
+    fn snapshot(&self) -> CaptureActivity {
+        CaptureActivity {
+            last_seen_ms: self.last_seen_ms.load(Ordering::Relaxed),
+            captures: self.captures.load(Ordering::Relaxed),
+            paired_ms: self.paired_ms.load(Ordering::Relaxed),
+        }
     }
+}
+
+/// Epoch ms, 0 for never.
+pub struct CaptureActivity {
+    /// Last authenticated request; 0 until a browser first talks to us this session.
+    pub last_seen_ms: i64,
+    pub captures: u32,
+    /// Last time an extension paired through the pairing window.
+    pub paired_ms: i64,
 }
 
 /// Browser-supplied download. Unknown fields (mime/size/filename) are ignored;
@@ -118,12 +140,20 @@ struct Ping {
     version: &'static str,
 }
 
+#[derive(Serialize)]
+struct Pair {
+    app: &'static str,
+    version: &'static str,
+    token: String,
+}
+
 /// Running server; dropping/stopping cancels the graceful-shutdown future.
 pub struct CaptureHandle {
     cancel: CancellationToken,
     pub port: u16,
     stats: Arc<CaptureStats>,
     dest_dir: Arc<RwLock<String>>,
+    pair_until: Arc<AtomicI64>,
 }
 
 impl CaptureHandle {
@@ -138,9 +168,13 @@ impl CaptureHandle {
         *self.dest_dir.write().unwrap_or_else(|e| e.into_inner()) = dir;
     }
 
-    /// (last authenticated-request epoch ms, total captures). last_seen is 0
-    /// until a browser first talks to us this session.
-    pub fn stats(&self) -> (i64, u32) {
+    /// Let the next extension that asks for the token have it, within `secs`.
+    pub fn open_pairing(&self, secs: u32) {
+        let until = now_ms() + i64::from(secs) * 1000;
+        self.pair_until.store(until, Ordering::Relaxed);
+    }
+
+    pub fn stats(&self) -> CaptureActivity {
         self.stats.snapshot()
     }
 }
@@ -165,14 +199,17 @@ pub fn start(
 
     let stats = Arc::new(CaptureStats::default());
     let dest_dir = Arc::new(RwLock::new(dest_dir));
+    let pair_until = Arc::new(AtomicI64::new(0));
     let state = AppState {
         manager: manager.clone(),
         token: Arc::new(token),
         dest_dir: dest_dir.clone(),
         stats: stats.clone(),
+        pair_until: pair_until.clone(),
     };
     let app = Router::new()
         .route("/api/ping", get(ping))
+        .route("/api/pair", get(pair))
         .route("/api/add", post(add))
         .route("/api/add-stream", post(add_stream))
         .with_state(state);
@@ -194,6 +231,7 @@ pub fn start(
         port: bound,
         stats,
         dest_dir,
+        pair_until,
     })
 }
 
@@ -231,6 +269,52 @@ async fn ping(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<
         app: "shinsoku",
         version: env!("CARGO_PKG_VERSION"),
     }))
+}
+
+async fn pair(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Pair>, StatusCode> {
+    if !loopback_host(&headers) || !extension_origin(&headers) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let until = state.pair_until.load(Ordering::Relaxed);
+    if until <= now_ms() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    // one extension per window
+    if state
+        .pair_until
+        .compare_exchange(until, 0, Ordering::Relaxed, Ordering::Relaxed)
+        .is_err()
+    {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    state.stats.touch();
+    state.stats.paired_ms.store(now_ms(), Ordering::Relaxed);
+    Ok(Json(Pair {
+        app: "shinsoku",
+        version: env!("CARGO_PKG_VERSION"),
+        token: state.token.as_str().to_owned(),
+    }))
+}
+
+/// A DNS-rebound page reaches us under its own name, so require a loopback Host.
+fn loopback_host(headers: &HeaderMap) -> bool {
+    let Some(host) = headers.get(HOST).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let name = match host.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => host.split(':').next().unwrap_or(""),
+    };
+    matches!(name, "127.0.0.1" | "localhost" | "::1")
+}
+
+/// Extensions send their own scheme or none; any web page sends http(s) or null.
+fn extension_origin(headers: &HeaderMap) -> bool {
+    match headers.get(ORIGIN).map(|v| v.to_str()) {
+        None => true,
+        Some(Ok(o)) => o.starts_with("chrome-extension://") || o.starts_with("moz-extension://"),
+        Some(Err(_)) => false,
+    }
 }
 
 async fn add(
@@ -407,5 +491,60 @@ mod tests {
         let body: serde_json::Value = resp.json().await.unwrap();
         let item = manager.get(body["id"].as_str().unwrap()).unwrap();
         assert_eq!(item.dest_dir, moved);
+    }
+
+    async fn get_pair(port: u16, origin: Option<&str>, host: Option<&str>) -> reqwest::Response {
+        let mut req = reqwest::Client::new().get(format!("http://127.0.0.1:{port}/api/pair"));
+        if let Some(o) = origin {
+            req = req.header("Origin", o);
+        }
+        if let Some(h) = host {
+            req = req.header("Host", h);
+        }
+        req.send().await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn pair_closed_until_opened() {
+        let handle = start(QueueManager::new(), tmp_dir(), 0, "secret".into()).unwrap();
+        assert_eq!(get_pair(handle.port, None, None).await.status(), 404);
+    }
+
+    #[tokio::test]
+    async fn pair_hands_out_token_once() {
+        let handle = start(QueueManager::new(), tmp_dir(), 0, "secret".into()).unwrap();
+        handle.open_pairing(60);
+        let origin = Some("chrome-extension://abcdef");
+
+        let first = get_pair(handle.port, origin, None).await;
+        assert_eq!(first.status(), 200);
+        let body: serde_json::Value = first.json().await.unwrap();
+        assert_eq!(body["token"], "secret");
+        assert_eq!(body["app"], "shinsoku");
+        let activity = handle.stats();
+        assert!(
+            activity.last_seen_ms > 0,
+            "pairing should count as connected"
+        );
+        assert!(activity.paired_ms > 0);
+
+        assert_eq!(get_pair(handle.port, origin, None).await.status(), 404);
+    }
+
+    #[tokio::test]
+    async fn pair_refuses_web_pages() {
+        let handle = start(QueueManager::new(), tmp_dir(), 0, "secret".into()).unwrap();
+        handle.open_pairing(60);
+        let port = handle.port;
+
+        for origin in ["https://example.com", "null"] {
+            assert_eq!(get_pair(port, Some(origin), None).await.status(), 403);
+        }
+        let rebound = format!("attacker.example:{port}");
+        assert_eq!(get_pair(port, None, Some(&rebound)).await.status(), 403);
+
+        // refusals leave the window open for the real extension
+        let ok = get_pair(port, Some("moz-extension://1234"), None).await;
+        assert_eq!(ok.status(), 200);
     }
 }
