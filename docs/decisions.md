@@ -37,7 +37,9 @@ scope unless added later.
 - **Browser extension channel** — a token-protected loopback HTTP server in the Rust
   core (`core/src/capture/`), not native messaging: one fewer IPC hop, and no
   per-browser registry or manifest install. The extensions live in `extension/`
-  (Chromium and Firefox MV3) and pair with a single code.
+  (Chromium and Firefox MV3). Each browser makes its own key and asks to be let in;
+  the user says yes in the app (see the next entry). The app's single pairing code
+  still works, for an extension that can't ask.
 - **Getting the extension into the browser** — the desktop build carries it beside the
   executable (CMake installs `extension/shared` with each manifest), and **Add to**
   a browser in Settings hands it over. Neither engine lets an app install an extension
@@ -49,10 +51,17 @@ scope unless added later.
   browser for its one-click prompt. For Chromium the app copies the unpacked folder into
   its data folder, which survives the app's folder being replaced, refreshes the copy
   when the bundled one changes, opens the extensions page and highlights the folder to
-  drag. Pairing needs no paste: the click opens a ten-minute window in which
-  `/api/pair` gives the token once, only to a loopback `Host` (no DNS rebinding) and an
-  extension `Origin` or none (no web page). A store listing would make the Chromium path
-  one click as well and is still open.
+  drag. Pairing needs no paste, and nothing is handed out: the extension makes a
+  random key and `POST`s it to `/api/pair`; the app comes to the front and asks the
+  user, showing a code made from the key ("A3F-91C") that the extension shows too.
+  Let in, the key works like the token; **Forget** in Settings drops it. Only an
+  extension `Origin` at a loopback `Host` may ask (no web page, no DNS rebinding), one
+  browser at a time, and an ask lapses after two minutes. An earlier version opened a
+  ten-minute window after **Add to** in which `/api/pair` gave the app's token to the
+  first extension that asked; asking the user instead needs no window, works for an
+  extension added any way, and lets each browser be shut out on its own. CORS headers
+  go to extension origins only, for a Firefox that holds back host access. A store
+  listing would make the Chromium path one click as well and is still open.
 - **File integrity (MD5 / SHA-256)** — a streaming hash after completion in
   `core/src/storage/integrity.rs`. An optional expected digest, from the Add dialog or
   a capture payload, is verified; the algorithm is inferred from the digest length.

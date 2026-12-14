@@ -13,10 +13,12 @@ import 'package:shinsoku/src/providers/settings_provider.dart';
 import 'package:shinsoku/src/providers/version_provider.dart';
 import 'package:shinsoku/src/rust/api.dart' as rust;
 import 'package:shinsoku/src/services/autostart_service.dart';
+import 'package:shinsoku/src/services/capture_service.dart';
 import 'package:shinsoku/src/services/extension_installer.dart';
 import 'package:shinsoku/src/services/settings_service.dart';
 import 'package:shinsoku/src/services/version_service.dart';
 import 'package:shinsoku/src/ui/desktop/modals/add_modal.dart';
+import 'package:shinsoku/src/ui/desktop/modals/pair_prompt.dart';
 import 'package:shinsoku/src/ui/desktop/screens/completed_screen.dart';
 import 'package:shinsoku/src/ui/desktop/screens/detail_screen.dart';
 import 'package:shinsoku/src/ui/desktop/screens/settings_screen.dart';
@@ -114,12 +116,26 @@ class _FakeAutostart implements AutostartService {
 }
 
 class _FakeCapture extends CaptureNotifier {
-  _FakeCapture({required this.running});
+  _FakeCapture({required this.running, this.paired = const []});
 
   final bool running;
+  final List<PairedBrowser> paired;
+  final answers = <bool>[];
 
   @override
-  CaptureState build() => CaptureState(enabled: running, running: running, port: 7878, token: 't');
+  CaptureState build() =>
+      CaptureState(enabled: running, running: running, port: 7878, token: 't', paired: paired);
+
+  @override
+  Future<PairedBrowser?> answer({required bool allow}) async {
+    answers.add(allow);
+    return null;
+  }
+
+  @override
+  Future<void> forget(PairedBrowser browser) async {
+    state = state.copyWith(paired: [...state.paired.where((p) => p.key != browser.key)]);
+  }
 }
 
 Future<void> _pumpRow(WidgetTester tester, _FakeDownloads downloads, {bool capture = false}) {
@@ -736,6 +752,69 @@ void main() {
     expect(find.text('Release page'), findsOneWidget);
   }, skip: !isDesktop);
 
+  testWidgets('Settings lists the browsers let in, and forgets one', (tester) async {
+    await _pumpCaptureSettings(
+      tester,
+      const [],
+      paired: [
+        PairedBrowser(
+          key: 'a3f91c${'0' * 58}',
+          name: 'Zen',
+          at: DateTime.now().millisecondsSinceEpoch,
+        ),
+      ],
+    );
+
+    expect(find.text('BROWSERS LET IN'), findsOneWidget);
+    expect(find.textContaining('A3F-91C'), findsOneWidget);
+    expect(find.textContaining('let in today'), findsOneWidget);
+    // the pairing code is for an extension that can't ask, so it waits under Manual setup
+    expect(find.text('PAIRING CODE'), findsNothing);
+    await tester.tap(find.text('Manual setup'));
+    await tester.pump();
+    expect(find.text('PAIRING CODE'), findsOneWidget);
+
+    await tester.tap(find.text('Forget'));
+    await tester.pump();
+    expect(find.text('BROWSERS LET IN'), findsNothing);
+  }, skip: !isDesktop);
+
+  testWidgets('a browser asking to be let in is let in from the prompt', (tester) async {
+    final capture = _FakeCapture(running: true);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          captureProvider.overrideWith(() => capture),
+          capturePairAskProvider.overrideWith(
+            (ref) => Stream.value(const rust.CapturePairAsk(browser: 'Zen', code: 'A3F-91C')),
+          ),
+        ],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const PairPrompt(browser: 'Zen', code: 'A3F-91C'),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Let Zen send downloads here?'), findsOneWidget);
+    expect(find.text('A3F-91C'), findsOneWidget);
+    await tester.tap(find.text('Let it in'));
+    await tester.pumpAndSettle();
+    expect(capture.answers, [true]);
+    expect(find.text('Let Zen send downloads here?'), findsNothing);
+  });
+
   testWidgets('the More menu on a finished download removes it from the list', (tester) async {
     tester.view.physicalSize = const Size(1400, 1000);
     tester.view.devicePixelRatio = 1;
@@ -809,7 +888,11 @@ void main() {
   });
 }
 
-Future<void> _pumpCaptureSettings(WidgetTester tester, List<Browser> browsers) async {
+Future<void> _pumpCaptureSettings(
+  WidgetTester tester,
+  List<Browser> browsers, {
+  List<PairedBrowser> paired = const [],
+}) async {
   tester.view.physicalSize = const Size(1000, 2600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -817,16 +900,10 @@ Future<void> _pumpCaptureSettings(WidgetTester tester, List<Browser> browsers) a
     ProviderScope(
       overrides: [
         settingsProvider.overrideWith(_FakeSettings.new),
-        captureProvider.overrideWith(() => _FakeCapture(running: true)),
+        captureProvider.overrideWith(() => _FakeCapture(running: true, paired: paired)),
         captureStatusProvider.overrideWith(
           (ref) => Stream.value(
-            const rust.CaptureStatus(
-              running: true,
-              port: 7878,
-              lastSeenMs: 0,
-              captures: 0,
-              pairedMs: 0,
-            ),
+            const rust.CaptureStatus(running: true, port: 7878, lastSeenMs: 0, captures: 0),
           ),
         ),
         browsersProvider.overrideWithValue(browsers),

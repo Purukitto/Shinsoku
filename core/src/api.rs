@@ -265,17 +265,19 @@ pub fn set_off_peak(
 
 /// Start the loopback capture server the browser extension posts to. Tries
 /// `port` (then a few above if taken); returns the bound port, or 0 on failure.
-/// Captured downloads land in `dest_dir`. Restarts if already running.
+/// Captured downloads land in `dest_dir`. `keys` are the browsers let in
+/// before. Restarts if already running.
 #[frb(sync)]
 pub fn start_capture_server(
     engine: &ShinsokuEngine,
     port: u16,
     token: String,
+    keys: Vec<String>,
     dest_dir: String,
 ) -> u16 {
     let mut guard = engine.capture.lock().unwrap();
     *guard = None; // stop any previous instance first
-    match crate::capture::start(engine.manager.clone(), dest_dir, port, token) {
+    match crate::capture::start(engine.manager.clone(), dest_dir, port, token, keys) {
         Ok(handle) => {
             let bound = handle.port;
             *guard = Some(handle);
@@ -294,16 +296,44 @@ pub fn set_capture_dir(engine: &ShinsokuEngine, dest_dir: String) {
     }
 }
 
-/// Let the next extension that asks pair itself, within `secs`. False while the
-/// server is stopped.
+/// A browser asking to be let in: its name, and the code its extension shows.
+pub struct CapturePairAsk {
+    pub browser: String,
+    pub code: String,
+}
+
+/// The browser waiting to be let in, if one is.
 #[frb(sync)]
-pub fn open_capture_pairing(engine: &ShinsokuEngine, secs: u32) -> bool {
-    match engine.capture.lock().unwrap().as_ref() {
-        Some(h) => {
-            h.open_pairing(secs);
-            true
-        }
-        None => false,
+pub fn capture_pair_ask(engine: &ShinsokuEngine) -> Option<CapturePairAsk> {
+    let ask = engine.capture.lock().unwrap().as_ref()?.asking()?;
+    Some(CapturePairAsk {
+        browser: ask.browser,
+        code: ask.code,
+    })
+}
+
+/// A browser let in; the app keeps `key` and passes it back on every start.
+pub struct CaptureLetIn {
+    pub key: String,
+    pub browser: String,
+}
+
+/// Let in (`allow`) or turn away the browser asking. `None` when turned away,
+/// or when it had stopped asking.
+#[frb(sync)]
+pub fn answer_capture_pair(engine: &ShinsokuEngine, allow: bool) -> Option<CaptureLetIn> {
+    let let_in = engine.capture.lock().unwrap().as_ref()?.answer(allow)?;
+    Some(CaptureLetIn {
+        key: let_in.key,
+        browser: let_in.browser,
+    })
+}
+
+/// The browsers let in, after the user forgot one.
+#[frb(sync)]
+pub fn set_capture_keys(engine: &ShinsokuEngine, keys: Vec<String>) {
+    if let Some(h) = engine.capture.lock().unwrap().as_ref() {
+        h.set_keys(keys);
     }
 }
 
@@ -314,13 +344,11 @@ pub fn stop_capture_server(engine: &ShinsokuEngine) {
 
 /// Live capture state for the UI. `last_seen_ms` is 0 until a browser first
 /// authenticates this session; once non-zero, an extension is paired.
-/// `paired_ms` is when an extension last paired through the pairing window.
 pub struct CaptureStatus {
     pub running: bool,
     pub port: u16,
     pub last_seen_ms: i64,
     pub captures: u32,
-    pub paired_ms: i64,
 }
 
 #[frb(sync)]
@@ -333,7 +361,6 @@ pub fn capture_status(engine: &ShinsokuEngine) -> CaptureStatus {
                 port: h.port,
                 last_seen_ms: a.last_seen_ms,
                 captures: a.captures,
-                paired_ms: a.paired_ms,
             }
         }
         None => CaptureStatus {
@@ -341,7 +368,6 @@ pub fn capture_status(engine: &ShinsokuEngine) -> CaptureStatus {
             port: 0,
             last_seen_ms: 0,
             captures: 0,
-            paired_ms: 0,
         },
     }
 }

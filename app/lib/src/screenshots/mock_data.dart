@@ -252,7 +252,6 @@ final rust.CaptureStatus mockCaptureStatus = rust.CaptureStatus(
   port: _mockPort,
   lastSeenMs: DateTime.now().millisecondsSinceEpoch - 30000,
   captures: 12,
-  pairedMs: 0,
 );
 
 /// Add-to-browser buttons, the same on every machine.

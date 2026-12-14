@@ -197,10 +197,11 @@ also watches for HLS playlists and counts them on its toolbar icon — click it 
 
 Turn on **Settings → Capture → Browser integration**, then click **Add to** your
 browser there: Shinsoku opens the browser where the extension goes in, and the extension
-pairs itself. Firefox-based browsers ask once to add the signed copy; Chromium-based
-ones need **Developer mode** and the extension's folder dragged onto the page. Already
-have the extension? Paste the pairing code into its options instead. Full
-instructions are in [extension/README.md](extension/README.md).
+asks to be let in. Shinsoku comes to the front with a short code, the extension shows
+the same one, and you click **Let it in**. Firefox-based browsers ask once to add the
+signed copy; Chromium-based ones need **Developer mode** and the extension's folder
+dragged onto the page. Already have the extension? Click **Connect to Shinsoku** in its
+options. Full instructions are in [extension/README.md](extension/README.md).
 
 ### HLS streams
 
@@ -222,14 +223,15 @@ Five things are worth stating plainly:
 - **What is stored.** `%APPDATA%\io.shinsoku\shinsoku\downloads.json` holds the download
   list and up to 500 finished items: URLs, file paths and **any request headers attached
   to a download, including cookies the extension forwarded, in plain text**.
-  `settings.json` holds settings and `capture.json` the pairing token. Delete the
-  folder to reset Shinsoku.
+  `settings.json` holds settings and `capture.json` the pairing token and the keys of
+  the browsers you let in. Delete the folder to reset Shinsoku.
 - **The capture server.** It listens on `127.0.0.1` only (port 7878 unless taken), and
-  refuses any request without the pairing token. It sends no CORS headers, so web pages
-  cannot call it; only the extension, through its host permission, can. The one
-  exception is pairing: for ten minutes after you click **Add to** a browser, it gives
-  the token once to the first extension that asks, and never to a web page or to a
-  request addressed to anything but `127.0.0.1`.
+  refuses any request without the pairing token or the key of a browser you let in.
+  It sends CORS headers only to browser extensions, so web pages cannot call it. A
+  browser gets in only when you say so: its extension asks with a key it made, and
+  Shinsoku asks you, showing a code made from that key that the extension shows too.
+  Only an extension may ask, one at a time, and only at `127.0.0.1`; **Forget** in
+  Settings shuts a browser out again.
 - **The clipboard.** Read only while **Clipboard monitor** is on, and only checked for a
   single `http(s)` URL. Nothing read leaves the machine. On Android it is read only
   when Shinsoku comes to the front and something new was copied, and not when Android

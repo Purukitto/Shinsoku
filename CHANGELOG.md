@@ -17,7 +17,10 @@ the entry is marked **Breaking** under **Changed**.
   Capture → Browser integration** on, Shinsoku shows a button for each browser it finds
   (Chrome, Edge, Brave, Vivaldi, Firefox, Zen, LibreWolf, Floorp, Waterfox), your
   default first. It opens the browser where the extension goes in, and the extension
-  pairs with Shinsoku by itself, with no code to paste; Settings says when it has.
+  asks to be let in: Shinsoku comes to the front and shows the same short code the
+  extension does, and **Let it in** is all it takes, with no code to paste. Settings
+  lists the browsers let in, each with a **Forget** button. The pairing code is still
+  there, under **Manual setup**, for an extension that can't ask.
   Firefox-based browsers ask once to add it when the build carries a signed copy.
   Chromium-based ones need **Developer mode** turned on and the folder Shinsoku shows
   dragged onto the page, since they only take extensions from their store otherwise.
@@ -38,10 +41,11 @@ the entry is marked **Breaking** under **Changed**.
   The notification says what to do too. Before, this showed as "Server ignored the byte
   range" or an HTTP error with **Retry**, which can't help.
 
-- The extension opens its options when it is installed without being paired, asks
-  Firefox and Zen for the site access it needs when they haven't granted it, and tells
-  Shinsoku it is there when the browser starts, so Settings shows it as connected
-  before the first download.
+- The extension asks Shinsoku to let it in when it is installed, and its options have
+  a **Connect to Shinsoku** button that asks again; the pairing code moved under
+  **Manual setup**. It asks Firefox and Zen for the site access it needs when they
+  haven't granted it, and tells Shinsoku it is there when the browser starts, so
+  Settings shows it as connected before the first download.
 
 ### Fixed
 

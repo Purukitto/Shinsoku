@@ -14,26 +14,34 @@ const log = (...a) => console.log('[Shinsoku]', ...a);
 log('background loaded; downloads API:', typeof api?.downloads,
   'onCreated:', typeof api?.downloads?.onCreated);
 
-// Pair with the app on install: it opens a short pairing window when the user
-// clicks "Add to browser" there. Otherwise open the options to paste the code.
+// On install, ask Shinsoku to let this browser in; Shinsoku asks the user.
+// At browser start, say hello so the app shows this browser as connected.
 api.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === 'install' || reason === 'update') connect(reason === 'install').catch(() => {});
 });
 
-// Say hello at browser start so the app shows this browser as connected.
 api.runtime.onStartup.addListener(() => {
   connect(false).catch(() => {});
 });
 
-async function connect(openOptionsIfUnpaired) {
+async function connect(ask) {
   const s = await loadSettings();
   if (s.token && (await ping(s)) === 'ok') return;
-  if (await autoPair()) {
-    log('paired with Shinsoku');
-    notify('Connected to Shinsoku', 'Downloads from this browser now go to Shinsoku.');
+  const h = await hello();
+  if (h?.paired) {
+    await letIn(await myKey());
     return;
   }
-  if (openOptionsIfUnpaired && !s.token) api.runtime.openOptionsPage();
+  if (!ask) return;
+  const result = await pairAndWait((code) =>
+    notify('Let this browser in, in Shinsoku', `Shinsoku is asking. Check it shows the code ${code}.`),
+  );
+  log('pairing:', result);
+  if (result === 'paired') {
+    notify('Connected to Shinsoku', 'Downloads from this browser now go to Shinsoku.');
+  } else {
+    api.runtime.openOptionsPage();
+  }
 }
 
 api.downloads.onCreated.addListener((item) => {
@@ -213,7 +221,7 @@ api.tabs.onRemoved.addListener((tabId) => {
 async function handleDownload(item) {
   const s = await loadSettings();
   if (!s.enabled) return log('skip: capture is OFF (enable it and Save/Apply in options)');
-  if (!s.token) return log('skip: no token saved (paste pairing code, then Apply)');
+  if (!s.token) return log('skip: not connected to Shinsoku yet (Options → Connect to Shinsoku)');
 
   const url = item.finalUrl && item.finalUrl !== 'about:blank' ? item.finalUrl : item.url;
   if (!url || !/^https?:\/\//i.test(url)) return log('skip: non-http url', url);

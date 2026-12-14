@@ -31,7 +31,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _showManual = false;
 
-  /// The last Add to browser, and when, so a pairing after it reads as done.
+  /// The last Add to browser, and when, so a browser let in after it reads as done.
   InstallResult? _install;
   int _installAt = 0;
 
@@ -378,8 +378,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (path != null && path.isNotEmpty) set.setDownloadDir(path);
   }
 
-  /// What the extension needs to connect. Primary path is one pairing code;
-  /// host/port/token sit under a Manual disclosure. Shown only when enabled.
+  /// Getting the extension in: Add to a browser, which then asks to be let in.
+  /// The pairing code, endpoint and token sit under Manual setup, for an
+  /// extension that can't ask. Shown only when enabled.
   Widget _captureDetails(CaptureState cap, rust.CaptureStatus? status) {
     final c = context.colors;
     final endpoint = 'http://127.0.0.1:${cap.port}';
@@ -414,14 +415,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          _extensionInstall(status, running),
-          const SizedBox(height: 12),
-          _detailField('Pairing code', cap.pairingCode, mono: true),
-          const SizedBox(height: 9),
-          Text(
-            'Already have the extension? Paste this in its options once — it fills everything.',
-            style: c.text.uiBase(color: c.low).copyWith(fontSize: 12),
-          ),
+          _extensionInstall(cap, running),
+          if (cap.paired.isNotEmpty) ...[const SizedBox(height: 12), _pairedList(cap)],
           const SizedBox(height: 12),
           InkWell(
             onTap: () => setState(() => _showManual = !_showManual),
@@ -443,7 +438,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           if (_showManual) ...[
+            const SizedBox(height: 6),
+            Text(
+              'For an extension that can’t ask to be let in: paste the pairing code in its '
+              'options once — it fills everything.',
+              style: c.text.uiBase(color: c.low).copyWith(fontSize: 12),
+            ),
             const SizedBox(height: 10),
+            _detailField('Pairing code', cap.pairingCode, mono: true),
+            const SizedBox(height: 8),
             _detailField('Endpoint', endpoint),
             const SizedBox(height: 8),
             _detailField('Token', cap.token, mono: true),
@@ -453,13 +456,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  /// A button per browser found. The extension pairs itself while the window
-  /// [CaptureNotifier.openPairing] opens is up, so there is nothing to paste.
-  Widget _extensionInstall(rust.CaptureStatus? status, bool running) {
+  /// A button per browser found. Once added, the extension asks to be let in,
+  /// so there is nothing to paste.
+  Widget _extensionInstall(CaptureState cap, bool running) {
     final c = context.colors;
     final browsers = ref.watch(browsersProvider);
     final install = _install;
-    final paired = install != null && (status?.pairedMs ?? 0) >= _installAt;
+    final letIn = cap.paired.where((p) => p.at >= _installAt).lastOrNull;
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -516,7 +519,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           if (install != null) ...[
             const SizedBox(height: 12),
-            if (paired) _pairedNote(install.browser) else _installSteps(install),
+            if (letIn != null) _pairedNote(letIn.name) else _installSteps(install),
           ],
         ],
       ),
@@ -525,7 +528,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _addTo(Browser b) async {
     final at = DateTime.now().millisecondsSinceEpoch;
-    ref.read(captureProvider.notifier).openPairing();
     try {
       final result = await ExtensionInstaller.install(b);
       if (mounted) {
@@ -542,21 +544,106 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
-  Widget _pairedNote(Browser b) {
+  Widget _pairedNote(String name) {
     final c = context.colors;
     return Row(
       children: [
         Icon(Icons.check_circle_rounded, size: 15, color: c.mint),
         const SizedBox(width: 8),
-        Text(
-          'Paired with ${b.name}. Its downloads now come here.',
-          style: c.text.uiBase(color: c.mint).copyWith(fontSize: 12.5),
+        Flexible(
+          child: Text(
+            '$name is in. Its downloads now come here.',
+            style: c.text.uiBase(color: c.mint).copyWith(fontSize: 12.5),
+          ),
         ),
       ],
     );
   }
 
-  /// What's left to do in the browser; the extension pairs itself after.
+  /// The browsers let in, each with the code it was let in with, to forget it by.
+  Widget _pairedList(CaptureState cap) {
+    final c = context.colors;
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: c.bg0,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.line),
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 11, 8, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'BROWSERS LET IN',
+            style: c.text.monoXs(color: c.low).copyWith(fontSize: 10, letterSpacing: 0.08 * 10),
+          ),
+          const SizedBox(height: 4),
+          for (final p in cap.paired.reversed)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: p.name,
+                            style: c.text.uiBase(color: c.hi).copyWith(fontSize: 12.5),
+                          ),
+                          TextSpan(
+                            text: '  ${p.code}',
+                            style: c.text.monoSm(color: c.low).copyWith(fontSize: 11.5),
+                          ),
+                          if (p.at > 0)
+                            TextSpan(
+                              text: '  · ${_letInOn(p.at)}',
+                              style: c.text.uiBase(color: c.low).copyWith(fontSize: 12),
+                            ),
+                        ],
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  SBtn(
+                    kind: BtnKind.plain,
+                    size: BtnSize.sm,
+                    onPressed: () => ref.read(captureProvider.notifier).forget(p),
+                    child: const Text('Forget'),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  static String _letInOn(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    final now = DateTime.now();
+    if (d.year == now.year && d.month == now.month && d.day == now.day) return 'let in today';
+    final year = d.year == now.year ? '' : ' ${d.year}';
+    return 'let in ${d.day} ${_months[d.month - 1]}$year';
+  }
+
+  /// What's left to do in the browser; the extension asks to be let in after.
   Widget _installSteps(InstallResult r) {
     final c = context.colors;
     final name = r.browser.name;
@@ -580,7 +667,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final waiting = Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Text(
-        'It pairs with Shinsoku by itself — this turns green when it has.',
+        'Then Shinsoku asks you to let $name in — this turns green once you have.',
         style: c.text.uiBase(color: c.low).copyWith(fontSize: 12),
       ),
     );

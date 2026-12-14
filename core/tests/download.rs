@@ -1326,6 +1326,7 @@ async fn captured_link_goes_to_the_waiting_download() {
         dir.to_string_lossy().to_string(),
         0,
         "t".into(),
+        vec![],
     )
     .unwrap();
 
@@ -1355,6 +1356,7 @@ async fn waiting_download_refuses_a_different_file() {
         dir.to_string_lossy().to_string(),
         0,
         "t".into(),
+        vec![],
     )
     .unwrap();
     let other = format!("http://{other}/blob.bin");

@@ -32,7 +32,7 @@ function readForm() {
 
 async function testConnection(s) {
   if (!s.token) {
-    setStatus('Enter a token, or paste a pairing code above.', false);
+    setStatus('Not connected yet: click Connect to Shinsoku above.', false);
     return;
   }
   setStatus('Testing…', true);
@@ -44,7 +44,7 @@ async function testConnection(s) {
       const j = await res.json();
       setStatus(`Connected to ${j.app} v${j.version}.`, true);
     } else if (res.status === 401) {
-      setStatus('Bad token — copy it again from Shinsoku.', false);
+      setStatus('Shinsoku doesn’t know this browser any more: click Connect to Shinsoku above.', false);
     } else {
       setStatus(`Server returned ${res.status}.`, false);
     }
@@ -63,12 +63,67 @@ $('grant').addEventListener('click', async () => {
   } catch {}
   await showAccess();
   if (!$('access').hidden) return;
-  // the pairing fetch needed this access, so try again now
-  const s = await loadSettings();
-  if (!s.token && (await autoPair())) {
-    await restore();
-    setStatus('Paired with Shinsoku.', true);
+  // reaching the app may have needed this access, so look again now
+  await showPairing();
+});
+
+const CONNECTED = 'Connected. Downloads from this browser go to Shinsoku.';
+
+function setPairState(text, cls, showButton, code) {
+  const el = $('pairState');
+  el.textContent = text;
+  if (code) {
+    const c = document.createElement('span');
+    c.className = 'code';
+    c.textContent = code;
+    el.append(' ', c);
   }
+  el.className = `state ${cls || ''}`;
+  $('connect').hidden = !showButton;
+}
+
+// Where this browser stands with Shinsoku, and the Connect button when it isn't in.
+async function showPairing() {
+  const s = await loadSettings();
+  if (s.token && (await ping(s)) === 'ok') {
+    setPairState(CONNECTED, 'ok', false);
+    return;
+  }
+  const h = await hello();
+  if (h?.paired) {
+    await letIn(await myKey());
+    await restore();
+    setPairState(CONNECTED, 'ok', false);
+    return;
+  }
+  if (!h) {
+    setPairState('Shinsoku isn’t running, or its browser capture is off (Settings → Capture).', 'err', true);
+    return;
+  }
+  setPairState('Not connected yet.', '', true);
+}
+
+const PAIR_RESULT = {
+  refused: ['Shinsoku turned this browser away. Click Connect to ask again.', 'err'],
+  busy: ['Shinsoku is already asking about another browser. Answer that first, then try again.', 'err'],
+  timeout: ['Shinsoku didn’t get an answer. Click Connect to ask again.', 'err'],
+  unreachable: ['Couldn’t reach Shinsoku. Is it running, with browser capture on (Settings → Capture)?', 'err'],
+};
+
+$('connect').addEventListener('click', async () => {
+  $('connect').disabled = true;
+  setPairState('Asking Shinsoku…', '', true);
+  const result = await pairAndWait((code) =>
+    setPairState('Shinsoku is asking you to let this browser in. Check it shows', '', true, code),
+  );
+  $('connect').disabled = false;
+  if (result === 'paired') {
+    await restore();
+    setPairState(CONNECTED, 'ok', false);
+    return;
+  }
+  const [msg, cls] = PAIR_RESULT[result] || PAIR_RESULT.unreachable;
+  setPairState(msg, cls, true);
 });
 
 // Decode a `shnsk_<base64(JSON)>` pairing code into {host, port, token}.
@@ -101,6 +156,7 @@ $('apply').addEventListener('click', async () => {
   const s = readForm();
   await saveSettings(s);
   await testConnection(s);
+  await showPairing();
 });
 
 $('save').addEventListener('click', async () => {
@@ -113,14 +169,7 @@ $('test').addEventListener('click', () => testConnection(readForm()));
 async function init() {
   await restore();
   await showAccess();
-  const s = await loadSettings();
-  if (s.token) return;
-  if (await autoPair()) {
-    await restore();
-    setStatus('Paired with Shinsoku.', true);
-  } else {
-    setStatus('Not paired yet — paste the pairing code from Shinsoku.', false);
-  }
+  await showPairing();
 }
 
 init();

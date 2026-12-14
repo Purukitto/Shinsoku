@@ -37,7 +37,7 @@ python tool/gen_ext_icons.py   # one-time: generate icons/ (needs Pillow + numpy
 
 On Windows and Linux, **Settings → Capture → Add to** *your browser* in Shinsoku does
 the rest of this page for you: it opens the browser where the extension goes in, and the
-extension pairs itself through a short pairing window the click opens (see below).
+extension asks to be let in (see below).
 
 - **Firefox, Zen and other Firefox-based browsers** ask once to add the signed copy, in
   builds that carry one (`extension/shinsoku-capture.xpi` beside the app). Without it
@@ -58,19 +58,23 @@ extension pairs itself through a short pairing window the click opens (see below
 
 ## Pair with the app
 
-Added from the app, the extension pairs itself: for ten minutes after **Add to** a
-browser, the app answers `GET /api/pair` once with its token. It answers only a request
-addressed to `127.0.0.1` or `localhost` whose `Origin`, if any, is an extension's, so
-neither a web page nor a DNS-rebound one can read it. The extension asks on install, on
-browser start and when its options open, trying the saved port and the sixteen from
-7878 up.
+The extension makes its own key and asks the app to let it in (`POST /api/pair`):
+on install, and whenever you click **Connect to Shinsoku** in its options. Shinsoku
+comes to the front and asks you, showing a code made from that key; the extension
+shows the same code. Click **Let it in** and the key works from then on. The app takes
+the ask only from an extension's `Origin` at `127.0.0.1` or `localhost`, so neither a
+web page nor a DNS-rebound one can ask, and one browser at a time. The extension tries
+the saved port and the sixteen from 7878 up, then waits up to two minutes for your
+answer (`GET /api/hello` says where its key stands). **Settings → Capture** lists the
+browsers let in; **Forget** shuts one out.
 
-Otherwise, paste the pairing code:
+For a Shinsoku that can't let a browser in by itself, paste the pairing code instead:
 
 1. In Shinsoku: **Settings → Capture → Browser integration** → turn it on.
-2. Click **Copy** next to the **Pairing code**.
-3. Open the extension's **Options**, paste it into **Pairing code**, and click
-   **Apply**. It fills the host/port/token and reports `Connected to shinsoku`.
+2. Open **Manual setup** and click **Copy** next to the **Pairing code**.
+3. Open the extension's **Options**, open **Manual setup**, paste it into
+   **Pairing code**, and click **Apply**. It fills the host/port/token and reports
+   `Connected to shinsoku`.
 
 > Prefer to do it by hand? Use **Manual setup** in both the app (Settings →
 > Capture → Manual setup) and the extension options to enter host/port/token

@@ -16,6 +16,7 @@ class CaptureState {
     required this.running,
     required this.port,
     required this.token,
+    this.paired = const [],
   });
 
   final bool enabled;
@@ -23,12 +24,25 @@ class CaptureState {
   final int port;
   final String token;
 
-  CaptureState copyWith({bool? enabled, bool? running, int? port, String? token}) => CaptureState(
+  /// Browsers let in, oldest first.
+  final List<PairedBrowser> paired;
+
+  CaptureState copyWith({
+    bool? enabled,
+    bool? running,
+    int? port,
+    String? token,
+    List<PairedBrowser>? paired,
+  }) => CaptureState(
     enabled: enabled ?? this.enabled,
     running: running ?? this.running,
     port: port ?? this.port,
     token: token ?? this.token,
+    paired: paired ?? this.paired,
   );
+
+  CaptureConfig get config =>
+      CaptureConfig(enabled: enabled, port: port, token: token, paired: paired);
 
   static const empty = CaptureState(enabled: false, running: false, port: 0, token: '');
 
@@ -57,19 +71,43 @@ class CaptureNotifier extends Notifier<CaptureState> {
 
   Future<void> _init() async {
     final cfg = await CaptureService.load();
-    state = CaptureState(enabled: cfg.enabled, running: false, port: cfg.port, token: cfg.token);
+    state = CaptureState(
+      enabled: cfg.enabled,
+      running: false,
+      port: cfg.port,
+      token: cfg.token,
+      paired: cfg.paired,
+    );
     if (cfg.enabled) await _start();
     unawaited(ExtensionInstaller.refreshStaged());
   }
 
-  /// How long an extension may take to ask for the token after Add to browser:
-  /// enough to turn on Developer mode and load a folder.
-  static const pairingWindow = Duration(minutes: 10);
+  /// Browsers kept at most; letting in another forgets the oldest.
+  static const maxPaired = 8;
 
-  /// Lets the next extension that asks pair itself, for [pairingWindow].
-  bool openPairing() =>
-      state.running &&
-      rust.openCapturePairing(engine: ref.read(engineProvider), secs: pairingWindow.inSeconds);
+  /// Let in ([allow]) or turn away the browser asking. Returns the browser let in.
+  Future<PairedBrowser?> answer({required bool allow}) async {
+    final got = rust.answerCapturePair(engine: ref.read(engineProvider), allow: allow);
+    if (got == null) return null;
+    final browser = PairedBrowser(
+      key: got.key,
+      name: got.browser,
+      at: DateTime.now().millisecondsSinceEpoch,
+    );
+    final kept = [...state.paired.where((p) => p.key != got.key), browser];
+    await _setPaired(kept.length > maxPaired ? kept.sublist(kept.length - maxPaired) : kept);
+    return browser;
+  }
+
+  /// Stop taking downloads from [browser]; it has to ask again.
+  Future<void> forget(PairedBrowser browser) =>
+      _setPaired([...state.paired.where((p) => p.key != browser.key)]);
+
+  Future<void> _setPaired(List<PairedBrowser> paired) async {
+    state = state.copyWith(paired: paired);
+    rust.setCaptureKeys(engine: ref.read(engineProvider), keys: [for (final p in paired) p.key]);
+    await CaptureService.save(state.config);
+  }
 
   /// Start the engine's capture server on the configured port. The engine may
   /// fall back to a nearby port if taken; persist whatever it bound so the
@@ -81,6 +119,7 @@ class CaptureNotifier extends Notifier<CaptureState> {
       engine: engine,
       port: state.port,
       token: state.token,
+      keys: [for (final p in state.paired) p.key],
       destDir: dir,
     );
     if (bound == 0) {
@@ -88,14 +127,12 @@ class CaptureNotifier extends Notifier<CaptureState> {
       return;
     }
     state = state.copyWith(running: true, port: bound);
-    await CaptureService.save(
-      CaptureConfig(enabled: state.enabled, port: bound, token: state.token),
-    );
+    await CaptureService.save(state.config);
   }
 
   Future<void> setEnabled(bool on) async {
     state = state.copyWith(enabled: on);
-    await CaptureService.save(CaptureConfig(enabled: on, port: state.port, token: state.token));
+    await CaptureService.save(state.config);
     if (on) {
       await _start();
     } else {
@@ -119,5 +156,18 @@ final captureStatusProvider = StreamProvider.autoDispose<rust.CaptureStatus>((re
   while (true) {
     yield rust.captureStatus(engine: engine);
     await Future<void>.delayed(const Duration(milliseconds: 1500));
+  }
+});
+
+/// The browser asking to be let in, checked every second while capture runs,
+/// so the app can come up and ask the user.
+final capturePairAskProvider = StreamProvider<rust.CapturePairAsk?>((ref) async* {
+  final engine = ref.watch(engineProvider);
+  rust.CapturePairAsk? last;
+  while (true) {
+    final ask = ref.read(captureProvider).running ? rust.capturePairAsk(engine: engine) : null;
+    if (ask?.code != last?.code) yield ask;
+    last = ask;
+    await Future<void>.delayed(const Duration(seconds: 1));
   }
 });
