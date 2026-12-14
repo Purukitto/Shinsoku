@@ -65,6 +65,16 @@ void main() {
       expect(n.body, 'Download failed · Disk full');
     });
 
+    test('an expired link says what to do, not just that it failed', () {
+      final it = _item(
+        'a.zip',
+        DownloadStatus.error,
+        error: 'The download link has expired',
+      ).copyWith(linkExpired: true, totalBytes: 1000, downloadedBytes: 530);
+      final n = FinishNotice([it], failed: true);
+      expect(n.body, 'The link expired. Get a new one in Shinsoku to carry on from 53%.');
+    });
+
     test('several are counted and named', () {
       final n = FinishNotice([
         for (final name in ['a', 'b', 'c']) _item(name, DownloadStatus.completed),

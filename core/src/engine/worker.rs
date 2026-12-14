@@ -58,6 +58,9 @@ pub async fn download_segment(
     if end != 0 || from > 0 {
         if resp.status() == StatusCode::PARTIAL_CONTENT {
             check_content_range(&resp, from, total)?;
+        } else if is_page(&resp) {
+            // a file that had parts to ask for isn't a web page
+            return Err(FetchError::LinkExpired.into());
         } else if start == 0 {
             // whole body instead of the range: usable from byte 0, so restart there
             if total != 0 && resp.content_length().is_some_and(|n| n != total) {
@@ -66,7 +69,7 @@ pub async fn download_segment(
             pos = 0;
             done.store(0, Ordering::Relaxed);
         } else {
-            return Err(FetchError::RangeIgnored.into());
+            return Err(FetchError::LinkExpired.into());
         }
     }
 
@@ -133,4 +136,11 @@ fn check_content_range(resp: &Response, from: u64, total: u64) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn is_page(resp: &reqwest::Response) -> bool {
+    resp.headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|t| t.trim_start().to_ascii_lowercase().starts_with("text/html"))
 }

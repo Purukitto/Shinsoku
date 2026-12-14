@@ -101,8 +101,11 @@ class _DownloadRowState extends ConsumerState<DownloadRow> {
                               SIconBtn(
                                 icon: Icons.link_rounded,
                                 size: 30,
-                                onPressed: () => showRefreshLinkModal(context, it.id),
-                                tooltip: 'Refresh link',
+                                color: it.linkExpired ? c.amber : null,
+                                onPressed: () => it.linkExpired
+                                    ? getNewLink(context, it)
+                                    : showRefreshLinkModal(context, it.id),
+                                tooltip: it.linkExpired ? 'Get a new link' : 'Refresh link',
                               ),
                               SIconBtn(
                                 icon: Icons.refresh_rounded,
@@ -128,11 +131,15 @@ class _DownloadRowState extends ConsumerState<DownloadRow> {
                       children: [
                         Expanded(
                           child: Text(
-                            failed
+                            failed && it.linkExpired
+                                ? '${it.host}  ·  Link expired — get a new one to carry on'
+                                : failed
                                 ? '${it.host}  ·  ${it.error ?? 'Failed'}'
                                 : '${it.host}  ·  ${fmtBytes(it.downloadedBytes)} / ${fmtBytes(it.totalBytes)}  ·  '
                                       '${it.waitingForOffPeak ? 'waiting for off-peak hours' : '${it.connections} connections'}',
-                            style: c.text.monoSm(color: failed ? c.danger : null),
+                            style: c.text.monoSm(
+                              color: failed ? (it.linkExpired ? c.amber : c.danger) : null,
+                            ),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),

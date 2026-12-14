@@ -268,7 +268,7 @@ async function handleDownload(item) {
     try { await api.downloads.cancel(item.id); } catch (e) { log('cancel failed (already finished?)', String(e)); }
     try { await api.downloads.erase({ id: item.id }); } catch {}
     log('handed off to Shinsoku', url, body.refreshed ? '(refreshed link)' : '');
-    notify(body.refreshed ? 'Link refreshed in Shinsoku' : 'Sent to Shinsoku', payload.filename || url);
+    notify(body.refreshed ? 'Carrying on in Shinsoku' : 'Sent to Shinsoku', payload.filename || url);
   } else {
     notify('Shinsoku not reachable', 'Downloading in the browser instead.');
   }

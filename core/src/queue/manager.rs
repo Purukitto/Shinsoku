@@ -20,7 +20,7 @@ use crate::engine::download::{
     classify, DownloadItem, DownloadKind, DownloadProgress, DownloadStatus,
 };
 use crate::engine::orchestrator::{fetch_plan, run_segments};
-use crate::engine::retry::{describe, within, Retry, RetryPolicy};
+use crate::engine::retry::{describe, needs_new_link, within, Retry, RetryPolicy};
 use crate::engine::throttle::RateLimiter;
 use crate::protocols::hls::{self, KeyMethod};
 use crate::protocols::http::{build_client, build_headers, probe_range};
@@ -221,6 +221,7 @@ impl QueueManager {
             segment_done: 0,
             retry_count: 0,
             scheduled,
+            link_expired: false,
         };
         {
             let mut inner = self.shared.inner.write().unwrap();
@@ -278,6 +279,7 @@ impl QueueManager {
             segment_done: 0,
             retry_count: 0,
             scheduled,
+            link_expired: false,
         };
         {
             let mut inner = self.shared.inner.write().unwrap();
@@ -382,6 +384,7 @@ impl QueueManager {
             }
             it.error = None;
             it.retry_count = 0;
+            it.link_expired = false;
             it.status = DownloadStatus::Queued;
         }
         emit_item(&self.shared, id);
@@ -434,6 +437,49 @@ impl QueueManager {
             }
         }
         Some(result.map(|()| id))
+    }
+
+    /// Hand a captured link to a download stopped on an expired link for the
+    /// same file, so starting it again on the site's page just carries on. A
+    /// name match is only a lead: [`Self::refresh_url`] checks the size. `None`
+    /// when nothing matches or no match takes the link; the caller adds it new.
+    pub async fn take_for_expired(
+        &self,
+        url: String,
+        filename: Option<String>,
+        headers: Vec<(String, String)>,
+    ) -> Option<String> {
+        let names: Vec<String> = [filename.unwrap_or_default(), filename_from_url(&url)]
+            .iter()
+            .map(|n| same_file_key(n))
+            .filter(|n| !n.is_empty())
+            .collect();
+        let candidates: Vec<String> = {
+            let inner = self.shared.inner.read().unwrap();
+            inner
+                .order
+                .iter()
+                .rev()
+                .filter_map(|id| inner.items.get(id))
+                .filter(|it| {
+                    it.link_expired
+                        && it.kind == DownloadKind::Http
+                        && matches!(it.status, DownloadStatus::Error)
+                        && names.contains(&same_file_key(&it.filename))
+                })
+                .map(|it| it.id.clone())
+                .collect()
+        };
+        for id in candidates {
+            if self
+                .refresh_url(&id, url.clone(), Some(headers.clone()))
+                .await
+                .is_ok()
+            {
+                return Some(id);
+            }
+        }
+        None
     }
 
     /// Stop waiting for a link, unless the target has since moved to another id.
@@ -770,6 +816,7 @@ fn start_download(shared: Arc<Shared>, id: String) {
             Some(it) => {
                 it.status = DownloadStatus::Downloading;
                 it.retry_count = 0;
+                it.link_expired = false;
             }
             None => {
                 shared.active.lock().unwrap().remove(&id);
@@ -817,6 +864,7 @@ async fn run_download(shared: Arc<Shared>, id: String, cancel: CancellationToken
                     Err(e) => {
                         item.status = DownloadStatus::Error;
                         item.error = Some(describe(e));
+                        item.link_expired = needs_new_link(e);
                         // no bytes written → drop temp
                         if item.downloaded_bytes == 0 {
                             cleanup_temp = Some(temp_path(&PathBuf::from(&item.dest_path)));
@@ -1571,6 +1619,53 @@ fn host_of(url: &str) -> String {
     url.split('/').nth(2).unwrap_or("").to_string()
 }
 
+/// A file name as two downloads of one file share it: no ` (1)` the second
+/// copy got on disk, no case, no URL escapes.
+fn same_file_key(name: &str) -> String {
+    let name = percent_decode(name.trim()).to_lowercase();
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name.as_str(), ""),
+    };
+    let stem = match stem.rfind(" (") {
+        Some(i)
+            if stem.ends_with(')')
+                && stem[i + 2..stem.len() - 1]
+                    .bytes()
+                    .all(|b| b.is_ascii_digit()) =>
+        {
+            &stem[..i]
+        }
+        _ => stem,
+    };
+    format!("{stem}{ext}")
+}
+
+/// `%XX` escapes decoded; anything malformed or not UTF-8 is left as it was.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        match (
+            b[i],
+            b.get(i + 1).and_then(|&c| hex(c)),
+            b.get(i + 2).and_then(|&c| hex(c)),
+        ) {
+            (b'%', Some(h), Some(l)) => {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+            }
+            (c, _, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
+}
+
 fn filename_from_url(url: &str) -> String {
     url.split('?')
         .next()
@@ -1682,7 +1777,21 @@ fn join_path(dir: &str, name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{window_open, EVERY_DAY};
+    use super::{same_file_key, window_open, EVERY_DAY};
+
+    #[test]
+    fn same_file_key_ignores_copy_number_case_and_escapes() {
+        let k = same_file_key("Big_Repack_R17.7z");
+        assert_eq!(same_file_key("Big_Repack_R17 (1).7z"), k);
+        assert_eq!(same_file_key("big_repack_r17.7Z"), k);
+        assert_eq!(same_file_key("Big%5FRepack%5FR17.7z"), k);
+        assert_ne!(same_file_key("Big_Repack_R18.7z"), k);
+        assert_ne!(
+            same_file_key("Notes (draft).txt"),
+            same_file_key("Notes.txt")
+        );
+        assert_eq!(same_file_key("100%.txt"), "100%.txt");
+    }
 
     const fn hm(h: u16, m: u16) -> u16 {
         h * 60 + m

@@ -69,6 +69,10 @@ pub struct DownloadItem {
     /// back to waiting when they end.
     #[serde(default)]
     pub scheduled: bool,
+    /// Stopped because its link no longer serves the file (an expired signed
+    /// link, mostly): a fresh link for the same file carries it on.
+    #[serde(default)]
+    pub link_expired: bool,
 }
 
 impl DownloadItem {

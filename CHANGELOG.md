@@ -28,6 +28,16 @@ the entry is marked **Breaking** under **Changed**.
 
 ### Changed
 
+- **Expired download links** are named for what they are. Download sites often give out
+  links that only work for a few hours; when one runs out, the download now says **The
+  download link expired**, that nothing is lost and how far it got, and offers **Get a
+  new link**, which opens the page it came from. Start the download again there and it
+  carries on from where it stopped. With the extension paired, that works even without
+  opening Shinsoku: a file caught from the browser that matches a download whose link
+  expired, by name and size, carries that download on instead of starting a new one.
+  The notification says what to do too. Before, this showed as "Server ignored the byte
+  range" or an HTTP error with **Retry**, which can't help.
+
 - The extension opens its options when it is installed without being paired, asks
   Firefox and Zen for the site access it needs when they haven't granted it, and tells
   Shinsoku it is there when the browser starts, so Settings shows it as connected

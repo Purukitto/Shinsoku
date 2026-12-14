@@ -93,8 +93,8 @@ pub struct CaptureActivity {
     pub paired_ms: i64,
 }
 
-/// Browser-supplied download. Unknown fields (mime/size/filename) are ignored;
-/// the engine derives filename/type from the probe.
+/// Browser-supplied download. Unknown fields (mime/size) are ignored; the
+/// engine derives filename/type from the probe.
 #[derive(Deserialize)]
 struct AddReq {
     url: String,
@@ -104,6 +104,9 @@ struct AddReq {
     /// Optional digest (SHA-256/MD5 hex) the extension may attach; verified on
     /// completion. Most pages don't expose one, so this is usually absent.
     checksum: Option<String>,
+    /// The name the browser would save it under, which a signed link's URL often
+    /// doesn't carry.
+    filename: Option<String>,
 }
 
 /// Browser-detected HLS stream (toolbar popup). The engine fetches the playlist
@@ -331,6 +334,18 @@ async fn add(
         .await
     {
         return Ok(refreshed(&state, r));
+    }
+    if let Some(id) = state
+        .manager
+        .take_for_expired(req.url.clone(), req.filename, hdrs.clone())
+        .await
+    {
+        state.stats.record_capture();
+        return Ok(Json(AddResp {
+            id,
+            refreshed: true,
+        })
+        .into_response());
     }
     let conns = state.manager.default_connections();
     let id = state

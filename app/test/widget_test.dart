@@ -195,7 +195,43 @@ Future<void> _pumpDetail(WidgetTester tester, _FakeDownloads downloads, Download
   await tester.pump();
 }
 
+final _expired = _failed.copyWith(
+  linkExpired: true,
+  error: 'The download link has expired',
+  referrer: 'https://files.example.com/ubuntu',
+);
+
 void main() {
+  testWidgets('an expired link says so plainly and leads with getting a new one', (tester) async {
+    await _pumpDetail(tester, _FakeDownloads([_expired]), _expired);
+
+    expect(find.text('The download link expired'), findsOneWidget);
+    expect(find.textContaining('carries on from 40%'), findsOneWidget);
+    expect(find.text('Get a new link'), findsWidgets);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Refresh link'), findsNothing);
+    expect(find.text('The download link has expired'), findsNothing);
+  });
+
+  testWidgets('an expired row says how to carry on', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          downloadsProvider.overrideWith(() => _FakeDownloads([_expired])),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: DownloadRow(id: 'a', onOpen: () {}),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.textContaining('Link expired — get a new one'), findsOneWidget);
+    expect(find.byTooltip('Get a new link'), findsOneWidget);
+  });
+
   testWidgets('a failed row shows why and offers Retry', (tester) async {
     final downloads = _FakeDownloads([_failed]);
     await tester.pumpWidget(

@@ -127,6 +127,19 @@ scope unless added later.
   extension leaves the browser's own download alone. Each item records the folder it
   was added to (`dest_dir`), so a second plan puts the file under that folder rather
   than inside the first plan's category subfolder.
+- **Expired links** — a fault of the link, not of the download, so the engine names it
+  and the app leads with the one fix. A segment that asks for part of a file and gets a
+  web page, or any answer but that part, fails with `FetchError::LinkExpired`: a host
+  that never served parts is planned as one segment, so it never asks. That, and HTTP
+  401, 403, 404 or 410, sets `link_expired` on the item (`needs_new_link` in
+  `core/src/engine/retry.rs`). The app then shows **Get a new link**, which opens the
+  page the download came from (its `Referer`) and the Refresh link dialog, rather than a
+  red error and **Retry**. Without the dialog open, a capture still lands on it:
+  `take_for_expired` matches a captured file to an expired download by name (ignoring
+  the ` (1)` a second copy gets, case and `%` escapes, and using the browser's file
+  name, since a signed link's URL often has none), and `refresh_url` checks the size,
+  so starting the download again on the site carries it on. No match, or a different
+  size, adds it as a new download.
 - **Starting at sign-in, and one copy at a time** — app-side, with the operating system
   as the source of truth: `app/lib/src/services/autostart_service.dart` writes the
   per-user `Run` key on Windows (an XDG autostart entry on Linux) and reads it back,

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../models/download_item.dart';
 import '../../../models/format.dart';
 import '../../../platform.dart';
 import '../../../providers/capture_provider.dart';
@@ -11,6 +12,15 @@ import '../../../theme/colors.dart';
 import '../../../theme/text_styles.dart';
 import '../../widgets/ext_chip.dart';
 import '../../widgets/s_btn.dart';
+
+/// For a download whose link expired: opens the page it came from, where a
+/// fresh link is, and the dialog that takes it.
+Future<void> getNewLink(BuildContext context, DownloadItem it) async {
+  if (it.referrer case final page?) {
+    unawaited(launchUrl(Uri.parse(page), mode: LaunchMode.externalApplication));
+  }
+  await showRefreshLinkModal(context, it.id);
+}
 
 Future<void> showRefreshLinkModal(BuildContext context, String id) => showDialog(
   context: context,
@@ -126,7 +136,7 @@ class _RefreshLinkModalState extends ConsumerState<RefreshLinkModal> {
                 children: [
                   Icon(Icons.link_rounded, size: 17, color: c.accent),
                   const SizedBox(width: 10),
-                  Text('Refresh link', style: c.text.uiLg()),
+                  Text(it.linkExpired ? 'Get a new link' : 'Refresh link', style: c.text.uiLg()),
                   const Spacer(),
                   SIconBtn(icon: Icons.close_rounded, onPressed: () => Navigator.pop(context)),
                 ],
@@ -163,7 +173,14 @@ class _RefreshLinkModalState extends ConsumerState<RefreshLinkModal> {
                                 '  ·  ${fmtPct(it.progress)} kept',
                                 style: c.text.monoSm(),
                               ),
-                              if (it.error != null) ...[
+                              if (it.linkExpired) ...[
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Link expired',
+                                  style: c.text.monoSm(color: c.amber),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ] else if (it.error != null) ...[
                                 const SizedBox(height: 3),
                                 Text(
                                   it.error!,
@@ -275,8 +292,11 @@ class _RefreshLinkModalState extends ConsumerState<RefreshLinkModal> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Start the download again on the page it came from. Shinsoku takes the '
-            'new link instead of adding a download.',
+            referrer != null
+                ? 'Start the download again on the page that just opened. Shinsoku takes '
+                      'the new link and carries on, instead of adding a new download.'
+                : 'Start the download again on the site it came from. Shinsoku takes the '
+                      'new link and carries on, instead of adding a new download.',
             style: c.text.uiBase().copyWith(fontSize: 13),
           ),
           const SizedBox(height: 10),

@@ -1452,6 +1452,7 @@ impl SseDecode for crate::engine::download::DownloadItem {
         let mut var_retryCount = <u32>::sse_decode(deserializer);
         let mut var_destDir = <String>::sse_decode(deserializer);
         let mut var_scheduled = <bool>::sse_decode(deserializer);
+        let mut var_linkExpired = <bool>::sse_decode(deserializer);
         return crate::engine::download::DownloadItem {
             id: var_id,
             url: var_url,
@@ -1483,6 +1484,7 @@ impl SseDecode for crate::engine::download::DownloadItem {
             retry_count: var_retryCount,
             dest_dir: var_destDir,
             scheduled: var_scheduled,
+            link_expired: var_linkExpired,
         };
     }
 }
@@ -1900,6 +1902,7 @@ impl flutter_rust_bridge::IntoDart for crate::engine::download::DownloadItem {
             self.retry_count.into_into_dart().into_dart(),
             self.dest_dir.into_into_dart().into_dart(),
             self.scheduled.into_into_dart().into_dart(),
+            self.link_expired.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2145,6 +2148,7 @@ impl SseEncode for crate::engine::download::DownloadItem {
         <u32>::sse_encode(self.retry_count, serializer);
         <String>::sse_encode(self.dest_dir, serializer);
         <bool>::sse_encode(self.scheduled, serializer);
+        <bool>::sse_encode(self.link_expired, serializer);
     }
 }
 

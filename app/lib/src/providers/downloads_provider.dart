@@ -118,6 +118,7 @@ DownloadItem _map(rd.DownloadItem r) => DownloadItem(
   error: r.error,
   retryCount: r.retryCount,
   scheduled: r.scheduled,
+  linkExpired: r.linkExpired,
 );
 
 // ── live download list ────────────────────────────────────────────────────────

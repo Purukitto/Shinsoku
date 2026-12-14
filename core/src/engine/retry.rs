@@ -18,8 +18,11 @@ pub enum FetchError {
     Stalled,
     #[error("Connection closed early")]
     Truncated,
-    #[error("Server ignored the byte range")]
-    RangeIgnored,
+    /// A part of the file was asked for and something else came back, such as a
+    /// web page: what an expired signed link does. A server that never served
+    /// parts gets one segment, so it never asks for one.
+    #[error("The download link has expired")]
+    LinkExpired,
     #[error("Server returned the wrong byte range")]
     WrongRange,
     #[error("File changed on the server since the download started")]
@@ -166,6 +169,21 @@ fn transient_status(s: StatusCode) -> bool {
         || (s.is_server_error() && !matches!(s.as_u16(), 501 | 505 | 511))
 }
 
+/// Whether a fresh link for the same file, not a retry, is what would help.
+pub fn needs_new_link(e: &anyhow::Error) -> bool {
+    for cause in e.chain() {
+        if let Some(f) = cause.downcast_ref::<FetchError>() {
+            return matches!(f, FetchError::LinkExpired);
+        }
+        if let Some(r) = cause.downcast_ref::<reqwest::Error>() {
+            return r
+                .status()
+                .is_some_and(|s| matches!(s.as_u16(), 401 | 403 | 404 | 410));
+        }
+    }
+    false
+}
+
 /// One-line, user-facing reason for a failed download.
 pub fn describe(e: &anyhow::Error) -> String {
     // a context only downcasts on the Error itself; in the chain it is link 0
@@ -242,7 +260,9 @@ mod tests {
     fn engine_errors_classify() {
         assert!(is_transient(&FetchError::Stalled.into()));
         assert!(is_transient(&FetchError::Truncated.into()));
-        assert!(!is_transient(&FetchError::RangeIgnored.into()));
+        assert!(!is_transient(&FetchError::LinkExpired.into()));
+        assert!(needs_new_link(&FetchError::LinkExpired.into()));
+        assert!(!needs_new_link(&FetchError::Stalled.into()));
         assert!(!is_transient(&FetchError::Changed.into()));
         let disk: anyhow::Error = io::Error::from(io::ErrorKind::StorageFull).into();
         assert!(!is_transient(&disk));

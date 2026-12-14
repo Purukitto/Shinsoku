@@ -5,6 +5,7 @@ import '../../models/format.dart';
 import '../../providers/downloads_provider.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
+import '../desktop/modals/refresh_modal.dart';
 import '../desktop/widgets/status_label.dart';
 import '../widgets/ext_chip.dart';
 import '../widgets/s_btn.dart';
@@ -40,6 +41,11 @@ class MobileDownloadRow extends ConsumerWidget {
       ),
       DownloadStatus.paused ||
       DownloadStatus.queued => (Icons.play_arrow_rounded, 'Resume', () => notifier.resume(it.id)),
+      DownloadStatus.error when it.linkExpired => (
+        Icons.link_rounded,
+        'Get a new link',
+        () => getNewLink(context, it),
+      ),
       DownloadStatus.error => (Icons.refresh_rounded, 'Retry', () => notifier.resume(it.id)),
       DownloadStatus.completed => null,
     };
@@ -96,11 +102,15 @@ class MobileDownloadRow extends ConsumerWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            failed
+                            failed && it.linkExpired
+                                ? 'Link expired — get a new one to carry on'
+                                : failed
                                 ? it.error ?? 'Failed'
                                 : '${fmtBytes(it.downloadedBytes)} / ${fmtBytes(it.totalBytes)}'
                                       '${it.waitingForOffPeak ? '  ·  waiting for off-peak' : ''}',
-                            style: c.text.monoSm(color: failed ? c.danger : null),
+                            style: c.text.monoSm(
+                              color: failed ? (it.linkExpired ? c.amber : c.danger) : null,
+                            ),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),

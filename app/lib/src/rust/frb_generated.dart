@@ -940,7 +940,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   DownloadItem dco_decode_download_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 30) throw Exception('unexpected arr length: expect 30 but see ${arr.length}');
+    if (arr.length != 31) throw Exception('unexpected arr length: expect 31 but see ${arr.length}');
     return DownloadItem(
       id: dco_decode_String(arr[0]),
       url: dco_decode_String(arr[1]),
@@ -972,6 +972,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       retryCount: dco_decode_u_32(arr[27]),
       destDir: dco_decode_String(arr[28]),
       scheduled: dco_decode_bool(arr[29]),
+      linkExpired: dco_decode_bool(arr[30]),
     );
   }
 
@@ -1300,6 +1301,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_retryCount = sse_decode_u_32(deserializer);
     var var_destDir = sse_decode_String(deserializer);
     var var_scheduled = sse_decode_bool(deserializer);
+    var var_linkExpired = sse_decode_bool(deserializer);
     return DownloadItem(
       id: var_id,
       url: var_url,
@@ -1331,6 +1333,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       retryCount: var_retryCount,
       destDir: var_destDir,
       scheduled: var_scheduled,
+      linkExpired: var_linkExpired,
     );
   }
 
@@ -1712,6 +1715,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.retryCount, serializer);
     sse_encode_String(self.destDir, serializer);
     sse_encode_bool(self.scheduled, serializer);
+    sse_encode_bool(self.linkExpired, serializer);
   }
 
   @protected

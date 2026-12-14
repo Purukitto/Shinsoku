@@ -174,11 +174,14 @@ download then says why it stopped, and **Retry** picks it up again. A server tha
 ignores the requested byte range, or a file that changes size mid-download, also
 stops it, rather than writing a corrupt file.
 
-When a link has expired, **Refresh link** on the stopped download takes a new link to
-the same file and carries on from the bytes already downloaded. Paste one, or, with
-the extension paired, start the download again on the page it came from while the
-dialog is open: Shinsoku takes the browser's new link and cookies instead of adding a
-second download. A link to a different file — another size, or for a stream another
+Download sites often hand out links that only work for a few hours, so a long download
+can outlive its link. Shinsoku says so in plain words, keeps everything downloaded so
+far, and offers **Get a new link**: it opens the page the download came from, and
+starting the download again there carries it on. With the extension paired that is the
+whole job, even without Shinsoku's window open: a file caught from the browser with the
+same name and size as a download whose link expired goes to that download instead of
+becoming a new one. Without the extension, paste the new link into the dialog.
+**Refresh link** does the same for any stopped download. A link to a different file — another size, or for a stream another
 number of segments — is refused, and the download keeps its old one.
 
 Minimise hides Shinsoku to the tray, where downloads keep running. Closing the window,
