@@ -20,7 +20,7 @@ use shinsoku_core::engine::orchestrator::{fetch_plan, run_segments, Plan};
 use shinsoku_core::engine::retry::{describe, FetchError, Retry, RetryPolicy};
 use shinsoku_core::engine::throttle::RateLimiter;
 use shinsoku_core::protocols::http::{build_client, build_headers};
-use shinsoku_core::queue::manager::{QueueManager, EVERY_DAY};
+use shinsoku_core::queue::manager::{QueueManager, EVERY_DAY, MAX_CONNECTIONS};
 use shinsoku_core::storage::assembler::{finalize, temp_path};
 use shinsoku_core::storage::partial::prepare_destination;
 use shinsoku_core::storage::store;
@@ -1547,4 +1547,19 @@ async fn interrupted_scheduled_download_waits_after_restart() {
         DownloadStatus::Paused
     );
     let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+#[tokio::test]
+async fn per_download_connections_can_pass_the_default() {
+    let manager = QueueManager::new();
+    manager.set_max_connections(8);
+    let dir = tmp_dir("connections").to_string_lossy().to_string();
+    let add = |name: &str, n: u8| {
+        let url = format!("http://example.invalid/{name}");
+        manager.add(url, dir.clone(), n, vec![], None, false)
+    };
+    let (more, fewer, silly) = (add("a.bin", 16), add("b.bin", 2), add("c.bin", 200));
+    assert_eq!(manager.get(&more).unwrap().connections, 16);
+    assert_eq!(manager.get(&fewer).unwrap().connections, 2);
+    assert_eq!(manager.get(&silly).unwrap().connections, MAX_CONNECTIONS);
 }

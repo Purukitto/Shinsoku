@@ -32,9 +32,6 @@ use crate::engine::retry::describe;
 use crate::queue::manager::QueueManager;
 
 const TOKEN_HEADER: &str = "x-shinsoku-token";
-/// Cap on segments for captured downloads; `add` clamps to the engine's
-/// configured maximum, so this just means "use the user's max".
-const CAPTURE_CONNECTIONS: u8 = 32;
 
 #[derive(Clone)]
 struct AppState {
@@ -335,7 +332,7 @@ async fn add(
     {
         return Ok(refreshed(&state, r));
     }
-    let conns = state.manager.default_connections().min(CAPTURE_CONNECTIONS);
+    let conns = state.manager.default_connections();
     let id = state
         .manager
         .add(req.url, state.dest_dir(), conns, hdrs, req.checksum, false);

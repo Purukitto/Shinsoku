@@ -16,6 +16,7 @@ import 'package:shinsoku/src/services/autostart_service.dart';
 import 'package:shinsoku/src/services/extension_installer.dart';
 import 'package:shinsoku/src/services/settings_service.dart';
 import 'package:shinsoku/src/services/version_service.dart';
+import 'package:shinsoku/src/ui/desktop/modals/add_modal.dart';
 import 'package:shinsoku/src/ui/desktop/screens/completed_screen.dart';
 import 'package:shinsoku/src/ui/desktop/screens/detail_screen.dart';
 import 'package:shinsoku/src/ui/desktop/screens/settings_screen.dart';
@@ -23,6 +24,7 @@ import 'package:shinsoku/src/ui/desktop/widgets/download_row.dart';
 import 'package:shinsoku/src/ui/mobile/mobile_download_row.dart';
 import 'package:shinsoku/src/ui/mobile/mobile_shell.dart';
 import 'package:shinsoku/src/ui/widgets/s_toggle.dart';
+import 'package:shinsoku/src/ui/widgets/volt_slider.dart';
 
 /// In-memory list; records calls instead of making them on the engine.
 class _FakeDownloads extends DownloadsNotifier {
@@ -734,6 +736,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(downloads.removedCompleted, ['done']);
     expect(find.text('a.zip'), findsNothing);
+  });
+
+  testWidgets('Add starts at the connections set in Settings and can go past them', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    int? started;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(() => _FakeSettings(const AppSettings(maxConnections: 4))),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: AddDownloadModal(
+              onStart:
+                  ({
+                    required url,
+                    required connections,
+                    required headers,
+                    expectedChecksum,
+                    required scheduled,
+                  }) => started = connections,
+              onStartStream: ({required url, required headers, title, required scheduled}) {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final slider = tester.widget<VoltSlider>(find.byType(VoltSlider));
+    expect(slider.value, 4);
+    expect(slider.max, 16);
+    expect(started, isNull);
   });
 }
 

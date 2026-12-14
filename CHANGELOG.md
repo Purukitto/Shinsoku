@@ -35,6 +35,9 @@ the entry is marked **Breaking** under **Changed**.
 
 ### Fixed
 
+- **Parallel connections** picked in the Add dialog above **Settings → Connections per
+  download** were cut back to the Settings number without a word. Settings is now the
+  default the dialog starts at, and a download can go up to 16 whatever it says.
 - Finished downloads showed an average speed of 0 KB/s after Shinsoku restarted. It is
   now the file's size over the time it took.
 

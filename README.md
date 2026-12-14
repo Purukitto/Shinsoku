@@ -150,7 +150,7 @@ already in the list.
 
 | Setting | Does |
 | --- | --- |
-| Connections | Most segments one download may open, 1–16 (default 8). The Add dialog picks each download's count within it. |
+| Connections | Segments a new download opens, 1–16 (default 8). The Add dialog starts there and can pick any count up to 16 for one download; downloads caught from the browser use it as is. |
 | Simultaneous | Downloads running at once, 1–8 (default 3). The rest wait in the queue. |
 | Download limit | One global speed cap shared by every download. 0 is unlimited. |
 | Off-peak hours | When scheduled downloads run (default 23:00–07:00 every day, wraps past midnight). Pick the days they begin on. |

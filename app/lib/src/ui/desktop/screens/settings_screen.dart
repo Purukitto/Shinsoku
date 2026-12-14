@@ -52,7 +52,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             children: [
               _row(
                 'Connections per download',
-                desc: 'Split each file into parallel segments for maximum throughput.',
+                desc: 'Parallel segments a new download opens. Add can change it per download.',
                 child: VoltSlider(
                   value: s.maxConnections.toDouble(),
                   min: 1,

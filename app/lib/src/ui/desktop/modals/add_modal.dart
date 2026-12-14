@@ -78,7 +78,8 @@ class AddDownloadModal extends ConsumerStatefulWidget {
 
 class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
   final _ctrl = TextEditingController();
-  double _conns = 8;
+  // Settings' Connections per download is the default; a download may go past it
+  late double _conns = ref.read(settingsProvider).maxConnections.toDouble();
   bool _scheduled = false;
 
   // advanced: custom request headers + expected checksum

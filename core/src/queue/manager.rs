@@ -56,6 +56,9 @@ struct Active {
     retries: Arc<AtomicU32>,
 }
 
+/// Most segments any one download opens.
+pub const MAX_CONNECTIONS: u8 = 32;
+
 /// Shared engine state behind `Arc`.
 pub(crate) struct Shared {
     inner: RwLock<Inner>,
@@ -168,7 +171,7 @@ impl QueueManager {
         &self.shared.rt
     }
 
-    /// Configured max segments; capture uses this as the per-download default.
+    /// Segments a download opens unless it asks for its own count (Settings).
     pub fn default_connections(&self) -> u8 {
         self.shared.max_connections.load(Ordering::Relaxed)
     }
@@ -185,9 +188,8 @@ impl QueueManager {
         let id = Uuid::new_v4().to_string();
         let filename = filename_from_url(&url);
         let host = host_of(&url);
-        let conns = connections
-            .max(1)
-            .min(self.shared.max_connections.load(Ordering::Relaxed));
+        // the Settings count is a default; the Add dialog may pick above it
+        let conns = connections.clamp(1, MAX_CONNECTIONS);
         let item = DownloadItem {
             id: id.clone(),
             url,
@@ -477,7 +479,7 @@ impl QueueManager {
     pub fn set_max_connections(&self, n: u8) {
         self.shared
             .max_connections
-            .store(n.clamp(1, 32), Ordering::Relaxed);
+            .store(n.clamp(1, MAX_CONNECTIONS), Ordering::Relaxed);
     }
 
     pub fn set_max_simultaneous(&self, n: u8) {
