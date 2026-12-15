@@ -15,6 +15,13 @@ import 'settings_provider.dart';
 /// `main()` with the persistent store path; this fallback runs in-memory.
 final engineProvider = Provider<rust.ShinsokuEngine>((ref) => rust.createEngine(dbPath: ''));
 
+/// Reads a link's name and size for the Add dialog; swapped out by the
+/// screenshot harness and tests.
+final probeProvider = Provider<Future<rd.ProbeResult> Function(String url)>(
+  (ref) =>
+      (url) => rust.probeUrl(url: url),
+);
+
 /// Android side of storage (see `MainActivity.kt`).
 const _storage = MethodChannel('shinsoku/storage');
 
@@ -63,7 +70,11 @@ final List<CompletedDownload> completedDownloads = [];
 final completedProvider = Provider<List<CompletedDownload>>((ref) {
   ref.watch(
     downloadsProvider.select(
-      (l) => l.where((i) => i.status == DownloadStatus.completed).map((i) => i.id).join(' '),
+      (l) => l
+          .where((i) => i.status == DownloadStatus.completed)
+          // a checksum arrives after the file is done
+          .map((i) => '${i.id}:${i.checksum != null}')
+          .join(' '),
     ),
   );
   return List.unmodifiable(completedDownloads);
@@ -182,7 +193,11 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     final total = p.totalBytes.toInt();
     final speed = p.speedBps.toInt();
     // status flip or size becoming known ⇒ refetch full item (name/type/segments)
-    final structural = newStatus != cur.status || (cur.totalBytes == 0 && total > 0);
+    final structural =
+        newStatus != cur.status ||
+        (cur.totalBytes == 0 && total > 0) ||
+        // the engine says so again once it has hashed a finished file
+        (newStatus == DownloadStatus.completed && cur.checksum == null);
 
     final next = [...state];
     next[idx] = cur.copyWith(
@@ -199,24 +214,31 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
   }
 
   void _recordComplete(DownloadItem it) {
+    final done = it.completedAt ?? DateTime.now();
+    final ms = done.difference(it.addedAt).inMilliseconds;
+    // the peak isn't stored, so it reads 0 after a restart
+    final record = CompletedDownload(
+      id: it.id,
+      url: it.url,
+      name: it.name,
+      path: it.path,
+      host: it.host,
+      fileType: it.fileType,
+      totalBytes: it.totalBytes,
+      avgSpeedBps: ms > 0 ? it.totalBytes * 1000 ~/ ms : it.peakBps,
+      completedAt: done,
+      checksum: it.checksum,
+      checksumAlgo: it.checksumAlgo,
+      checksumVerified: it.checksumVerified,
+    );
     if (_recordedComplete.add(it.id)) {
-      final done = it.completedAt ?? DateTime.now();
-      final ms = done.difference(it.addedAt).inMilliseconds;
-      // the peak isn't stored, so it reads 0 after a restart
-      completedDownloads.insert(
-        0,
-        CompletedDownload(
-          id: it.id,
-          url: it.url,
-          name: it.name,
-          path: it.path,
-          host: it.host,
-          fileType: it.fileType,
-          totalBytes: it.totalBytes,
-          avgSpeedBps: ms > 0 ? it.totalBytes * 1000 ~/ ms : it.peakBps,
-          completedAt: done,
-        ),
-      );
+      completedDownloads.insert(0, record);
+      return;
+    }
+    // the checksum comes in after the file is done
+    final i = completedDownloads.indexWhere((d) => d.id == it.id);
+    if (i >= 0 && completedDownloads[i].checksum == null && it.checksum != null) {
+      completedDownloads[i] = record;
     }
   }
 
@@ -398,6 +420,22 @@ final downloadItemProvider = Provider.autoDispose.family<DownloadItem?, String>(
 /// Ids of the unfinished downloads the search shows, in the chosen order, as
 /// one value-equal string, so the list only rebuilds on structural changes,
 /// not every tick.
+/// How many unfinished downloads are in each state, and how fast they go in
+/// all; the page header, the sidebar and the status bar read it.
+typedef ActiveStats = ({Map<ActiveState, int> states, int total, int speedBps});
+
+final activeStatsProvider = Provider.autoDispose<ActiveStats>((ref) {
+  final list = ref.watch(downloadsProvider);
+  final states = countStates(list);
+  return (
+    states: states,
+    total: states.values.fold(0, (a, n) => a + n),
+    speedBps: list
+        .where((i) => i.status == DownloadStatus.downloading)
+        .fold(0, (a, i) => a + i.speedBps),
+  );
+});
+
 final visibleDownloadIdsProvider = Provider.autoDispose<List<String>>((ref) {
   final filter = ref.watch(listFilterProvider);
   final order = ref.watch(settingsProvider.select((s) => s.activeSort));

@@ -11,6 +11,7 @@ class SMenuItem<T> {
     this.color,
     this.checked = false,
     this.trailing,
+    this.enabled = true,
   });
 
   final T value;
@@ -25,6 +26,9 @@ class SMenuItem<T> {
 
   /// Small text at the end of the line, such as a count.
   final String? trailing;
+
+  /// Greyed out and not pickable, when there is nothing for it to act on.
+  final bool enabled;
 }
 
 /// Opens a menu of [items] under the widget [anchor] belongs to, and returns
@@ -40,8 +44,8 @@ Future<T?> showSMenu<T>(BuildContext anchor, List<SMenuItem<T>?> items) {
     position: RelativeRect.fromRect(at & box.size, Offset.zero & overlay.size),
     color: c.bg2,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(10),
-      side: BorderSide(color: c.line),
+      borderRadius: BorderRadius.circular(8),
+      side: BorderSide(color: c.lineHi),
     ),
     items: [
       for (final i in items)
@@ -51,26 +55,35 @@ Future<T?> showSMenu<T>(BuildContext anchor, List<SMenuItem<T>?> items) {
           PopupMenuItem<T>(
             value: i.value,
             height: 36,
-            child: Row(
-              children: [
-                if (marks) ...[
-                  SizedBox(
-                    width: 16,
-                    child: i.checked ? Icon(Icons.check_rounded, size: 15, color: c.accent) : null,
+            enabled: i.enabled,
+            child: Opacity(
+              opacity: i.enabled ? 1 : 0.45,
+              child: Row(
+                children: [
+                  if (marks) ...[
+                    SizedBox(
+                      width: 16,
+                      child: i.checked
+                          ? Icon(Icons.check_rounded, size: 15, color: c.accent)
+                          : null,
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  if (i.icon != null) ...[
+                    Icon(i.icon, size: 16, color: i.color ?? c.mid),
+                    const SizedBox(width: 10),
+                  ],
+                  Text(
+                    i.label,
+                    style: c.text.uiBase(color: i.color ?? c.hi).copyWith(fontSize: 13),
                   ),
-                  const SizedBox(width: 10),
+                  if (i.trailing != null) ...[
+                    const SizedBox(width: 18),
+                    const Spacer(),
+                    Text(i.trailing!, style: c.text.monoSm(color: c.low)),
+                  ],
                 ],
-                if (i.icon != null) ...[
-                  Icon(i.icon, size: 16, color: i.color ?? c.mid),
-                  const SizedBox(width: 10),
-                ],
-                Text(i.label, style: c.text.uiBase(color: i.color ?? c.hi).copyWith(fontSize: 13)),
-                if (i.trailing != null) ...[
-                  const SizedBox(width: 18),
-                  const Spacer(),
-                  Text(i.trailing!, style: c.text.monoXs()),
-                ],
-              ],
+              ),
             ),
           ),
     ],

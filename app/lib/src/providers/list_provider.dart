@@ -12,6 +12,8 @@ class ListFilterNotifier extends Notifier<ListFilter> {
 
   void setKind(FileKind? kind) => state = state.withKind(kind);
 
+  void setState(ActiveState? s) => state = state.withState(s);
+
   void clearSearch() => setSearch('');
 }
 

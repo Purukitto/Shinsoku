@@ -34,12 +34,14 @@ class _SBtnState extends State<SBtn> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final h = widget.size == BtnSize.sm ? 32.0 : 38.0;
-    final fontSize = widget.size == BtnSize.sm ? 13.0 : 13.5;
-    final iconSize = widget.size == BtnSize.sm ? 15.0 : 16.0;
-    final pad = widget.size == BtnSize.sm
+    final sm = widget.size == BtnSize.sm;
+    final h = sm ? 32.0 : 36.0;
+    final fontSize = sm ? 13.0 : 13.5;
+    final iconSize = sm ? 14.0 : 16.0;
+    final radius = BorderRadius.circular(sm ? 6 : 8);
+    final pad = sm
         ? const EdgeInsets.symmetric(horizontal: 11)
-        : const EdgeInsets.symmetric(horizontal: 15);
+        : const EdgeInsets.symmetric(horizontal: 14);
 
     // shrinks rather than overflows a narrow phone, or with large text
     Widget content = FittedBox(
@@ -68,17 +70,7 @@ class _SBtnState extends State<SBtn> {
             child: Container(
               height: h,
               padding: pad,
-              decoration: BoxDecoration(
-                gradient: c.accentGradient,
-                borderRadius: BorderRadius.circular(9),
-                boxShadow: [
-                  BoxShadow(
-                    color: c.accentFill[0].withValues(alpha: 0.3),
-                    blurRadius: 14,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
+              decoration: BoxDecoration(gradient: c.accentGradient, borderRadius: radius),
               child: DefaultTextStyle(
                 style: c.text
                     .uiBase(color: c.accentInk)
@@ -96,9 +88,11 @@ class _SBtnState extends State<SBtn> {
 
     final (bg, fg, border) = switch (widget.kind) {
       BtnKind.solid => (c.bg3, c.hi, c.lineHi),
-      BtnKind.danger => (Colors.transparent, c.danger, c.danger.withValues(alpha: 0.25)),
-      _ => (Colors.transparent, c.mid, c.line),
+      BtnKind.danger => (Colors.transparent, c.danger, c.danger.withValues(alpha: 0.3)),
+      BtnKind.plain => (Colors.transparent, c.soft, Colors.transparent),
+      _ => (Colors.transparent, c.soft, c.lineHi),
     };
+    final hoverBg = widget.kind == BtnKind.solid ? c.bg4 : c.bg2;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -112,8 +106,8 @@ class _SBtnState extends State<SBtn> {
             height: h,
             padding: pad,
             decoration: BoxDecoration(
-              color: _hovered ? bg.withValues(alpha: (bg.a) + 0.06) : bg,
-              borderRadius: BorderRadius.circular(9),
+              color: _hovered && !widget.disabled ? hoverBg : bg,
+              borderRadius: radius,
               border: Border.all(color: border),
             ),
             child: DefaultTextStyle(
@@ -158,8 +152,13 @@ class _SIconBtnState extends State<SIconBtn> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final iconSize = widget.size > 30 ? 18.0 : 16.0;
-    final fg = _hovered || widget.active ? c.hi : (widget.color ?? c.mid);
+    final iconSize = widget.size > 36 ? 18.0 : 16.0;
+    final enabled = widget.onPressed != null;
+    final fg = !enabled
+        ? c.faint
+        : _hovered || widget.active
+        ? c.hi
+        : (widget.color ?? c.mid);
 
     Widget btn = MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -171,8 +170,10 @@ class _SIconBtnState extends State<SIconBtn> {
           width: widget.size,
           height: widget.size,
           decoration: BoxDecoration(
-            color: _hovered || widget.active ? c.bg3 : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
+            color: (_hovered && widget.onPressed != null) || widget.active
+                ? c.bg3
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
             border: Border.all(color: widget.active ? c.lineHi : Colors.transparent, width: 1),
           ),
           child: Icon(widget.icon, size: iconSize, color: fg),

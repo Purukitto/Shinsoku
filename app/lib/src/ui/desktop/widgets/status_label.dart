@@ -1,8 +1,28 @@
 import 'package:material_ui/material_ui.dart';
 import '../../../models/download_item.dart';
-import '../../../models/format.dart';
+import '../../../theme/colors.dart';
 import '../../widgets/pill.dart';
-import '../../widgets/bolt_icon.dart';
+
+/// Where a download stands, in words: [stateWord] and [stateColor] for a list's
+/// status column, [StatusLabel] for a pill.
+String stateWord(DownloadItem it) => switch (it.status) {
+  DownloadStatus.downloading => 'Downloading',
+  DownloadStatus.queued when it.scheduled => 'Off-peak',
+  DownloadStatus.queued => 'Waiting',
+  DownloadStatus.paused => 'Paused',
+  DownloadStatus.error when it.linkExpired => 'Link expired',
+  DownloadStatus.error => 'Failed',
+  DownloadStatus.completed => 'Done',
+};
+
+Color stateColor(SColors c, DownloadItem it) => switch (it.status) {
+  DownloadStatus.downloading => c.hi,
+  DownloadStatus.queued => c.amber,
+  DownloadStatus.paused => c.soft,
+  DownloadStatus.error when it.linkExpired => c.amber,
+  DownloadStatus.error => c.danger,
+  DownloadStatus.completed => c.mint,
+};
 
 class StatusLabel extends StatelessWidget {
   const StatusLabel({super.key, required this.item});
@@ -10,34 +30,19 @@ class StatusLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return switch (item.status) {
-      DownloadStatus.queued when item.scheduled => const Pill(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [Icon(Icons.schedule_rounded, size: 12), SizedBox(width: 5), Text('SCHEDULED')],
-        ),
-      ),
-      DownloadStatus.queued => const Pill(child: Text('QUEUED')),
-      DownloadStatus.paused => Pill(tone: PillTone.amber, child: const Text('PAUSED')),
-      DownloadStatus.completed => Pill(
-        tone: PillTone.mint,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.check_rounded, size: 12),
-            const SizedBox(width: 5),
-            const Text('DONE'),
-          ],
-        ),
-      ),
-      DownloadStatus.error => const Pill(child: Text('ERROR')),
-      DownloadStatus.downloading => Pill(
-        tone: PillTone.volt,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [BoltIcon(size: 11), const SizedBox(width: 5), Text(fmtSpeed(item.speedBps))],
-        ),
-      ),
+    final tone = switch (item.status) {
+      DownloadStatus.downloading => PillTone.volt,
+      DownloadStatus.queued => PillTone.amber,
+      DownloadStatus.paused => PillTone.defaultTone,
+      DownloadStatus.error when item.linkExpired => PillTone.amber,
+      DownloadStatus.error => PillTone.danger,
+      DownloadStatus.completed => PillTone.mint,
     };
+    final word = switch (item.status) {
+      DownloadStatus.queued when item.scheduled => 'Waits for off-peak hours',
+      DownloadStatus.queued => 'Waiting for a free slot',
+      _ => stateWord(item),
+    };
+    return Pill(tone: tone, dot: true, child: Text(word));
   }
 }

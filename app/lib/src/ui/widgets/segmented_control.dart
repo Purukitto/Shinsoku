@@ -31,8 +31,8 @@ class SSegmented<T> extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: c.bg1,
-        border: Border.all(color: c.line),
-        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: c.lineHi),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: full ? MainAxisSize.max : MainAxisSize.min,
@@ -45,10 +45,7 @@ class SSegmented<T> extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
               decoration: BoxDecoration(
                 color: sel ? c.bg3 : Colors.transparent,
-                borderRadius: BorderRadius.circular(7),
-                boxShadow: sel
-                    ? [BoxShadow(color: Colors.black26, blurRadius: 3, offset: const Offset(0, 1))]
-                    : null,
+                borderRadius: BorderRadius.circular(6),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -74,8 +71,9 @@ class SSegmented<T> extends StatelessWidget {
   }
 }
 
-/// A search field. Shows a clear button once something is typed; Esc clears it
-/// too.
+/// A pill-shaped search field. Shows a clear button once something is typed;
+/// Esc clears it too. [shortcut] names the keys that reach it, shown while it
+/// is empty.
 class SSearchInput extends StatefulWidget {
   const SSearchInput({
     super.key,
@@ -85,6 +83,7 @@ class SSearchInput extends StatefulWidget {
     this.onChanged,
     this.autofocus = false,
     this.width = 220,
+    this.shortcut,
   });
 
   final String placeholder;
@@ -95,6 +94,7 @@ class SSearchInput extends StatefulWidget {
 
   /// `double.infinity` fills the space it is given.
   final double width;
+  final String? shortcut;
 
   @override
   State<SSearchInput> createState() => _SSearchInputState();
@@ -139,18 +139,18 @@ class _SSearchInputState extends State<SSearchInput> {
     final c = context.colors;
     return SizedBox(
       width: widget.width,
-      height: 36,
+      height: 34,
       child: Container(
-        padding: const EdgeInsets.only(left: 12, right: 4),
+        padding: const EdgeInsets.only(left: 14, right: 5),
         decoration: BoxDecoration(
-          color: c.bg1,
+          color: c.input,
           border: Border.all(color: c.line),
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(999),
         ),
         child: Row(
           children: [
             Icon(Icons.search_rounded, size: 16, color: c.low),
-            const SizedBox(width: 8),
+            const SizedBox(width: 9),
             Expanded(
               child: CallbackShortcuts(
                 bindings: {const SingleActivator(LogicalKeyboardKey.escape): _clear},
@@ -181,6 +181,18 @@ class _SSearchInputState extends State<SSearchInput> {
                     padding: const EdgeInsets.all(6),
                     child: Icon(Icons.close_rounded, size: 15, color: c.low),
                   ),
+                ),
+              )
+            else if (widget.shortcut != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  border: Border.all(color: c.lineHi),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  widget.shortcut!,
+                  style: c.text.monoSm(color: c.mid).copyWith(fontSize: 10.5),
                 ),
               )
             else

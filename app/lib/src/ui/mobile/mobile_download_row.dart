@@ -11,8 +11,9 @@ import '../widgets/ext_chip.dart';
 import '../widgets/s_btn.dart';
 import '../widgets/volt_bar.dart';
 
-/// A download in the phone list. Tapping opens its page, which holds the rarer
-/// actions; the one button here pauses, resumes or retries.
+/// A download in the phone list, between hairlines: name and percent, a thin
+/// bar, then size and where it stands. Tapping opens its page, which holds the
+/// rarer actions; the one button here pauses, resumes or retries.
 class MobileDownloadRow extends ConsumerWidget {
   const MobileDownloadRow({super.key, required this.id, required this.onOpen});
 
@@ -50,91 +51,86 @@ class MobileDownloadRow extends ConsumerWidget {
       DownloadStatus.completed => null,
     };
 
+    final (state, stateTint) = failed && it.linkExpired
+        ? ('Link expired — get a new one to carry on', c.amber)
+        : failed
+        ? (it.error ?? 'Failed', c.danger)
+        : active
+        ? ('${fmtSpeed(it.speedBps)}${eta != null ? ' · ${fmtEta(eta)}' : ''}', c.mid)
+        : it.waitingForOffPeak
+        ? ('Waiting for off-peak hours', c.amber)
+        : it.status == DownloadStatus.queued
+        ? ('Waiting for a free slot', c.amber)
+        : (stateWord(it), stateColor(c, it));
+    final size = it.isHls && it.segmentTotal > 0
+        ? '${it.segmentDone} / ${it.segmentTotal} parts'
+        : '${fmtBytes(it.downloadedBytes)} / ${fmtBytes(it.totalBytes)}';
+
     return GestureDetector(
       onTap: onOpen,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        clipBehavior: Clip.antiAlias,
+        height: 76,
+        padding: const EdgeInsets.only(left: 16, right: 6),
         decoration: BoxDecoration(
-          color: c.bg1,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: c.line),
+          border: Border(bottom: BorderSide(color: c.line)),
         ),
-        child: Stack(
+        child: Row(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+            ExtChip(name: it.name, type: it.fileType, size: 36),
+            const SizedBox(width: 12),
+            Expanded(
               child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      ExtChip(name: it.name, type: it.fileType, size: 40, active: active),
-                      const SizedBox(width: 12),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(it.name, style: c.text.uiMd(), overflow: TextOverflow.ellipsis),
-                            const SizedBox(height: 5),
-                            StatusLabel(item: it),
-                          ],
+                        child: Text(
+                          it.name,
+                          style: c.text.uiMd(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      if (action != null)
-                        SIconBtn(
-                          icon: action.$1,
-                          size: 40,
-                          tooltip: action.$2,
-                          onPressed: action.$3,
-                        ),
+                      const SizedBox(width: 8),
+                      Text(fmtPct(p), style: c.text.monoSm(color: c.soft)),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: VoltBar(value: p, dim: !active),
+                  const SizedBox(height: 7),
+                  VoltBar(
+                    value: p,
+                    dim: !active,
+                    height: 3,
+                    color: failed && !it.linkExpired ? c.danger : null,
                   ),
-                  const SizedBox(height: 8),
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Row(
+                  const SizedBox(height: 7),
+                  Text.rich(
+                    TextSpan(
                       children: [
-                        Expanded(
-                          child: Text(
-                            failed && it.linkExpired
-                                ? 'Link expired — get a new one to carry on'
-                                : failed
-                                ? it.error ?? 'Failed'
-                                : '${fmtBytes(it.downloadedBytes)} / ${fmtBytes(it.totalBytes)}'
-                                      '${it.waitingForOffPeak ? '  ·  waiting for off-peak' : ''}',
-                            style: c.text.monoSm(
-                              color: failed ? (it.linkExpired ? c.amber : c.danger) : null,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                        TextSpan(
+                          text: size,
+                          style: c.text.monoSm(color: c.mid),
                         ),
-                        const SizedBox(width: 10),
-                        Text(
-                          '${fmtPct(p)}${active && eta != null ? "  ·  ${fmtEta(eta)}" : ""}',
-                          style: c.text.monoSm(color: active ? c.mid : c.low),
+                        const TextSpan(text: '  ·  '),
+                        TextSpan(
+                          text: state,
+                          style: TextStyle(color: stateTint),
                         ),
                       ],
                     ),
+                    style: c.text.uiSm(color: c.low),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
             ),
-            // active accent strip, as on desktop
-            Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              child: Container(
-                width: 3,
-                decoration: BoxDecoration(gradient: active ? c.accentGradient : null),
-              ),
-            ),
+            if (action != null)
+              SIconBtn(icon: action.$1, size: 44, tooltip: action.$2, onPressed: action.$3)
+            else
+              const SizedBox(width: 8),
           ],
         ),
       ),

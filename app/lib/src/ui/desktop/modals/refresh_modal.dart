@@ -116,15 +116,11 @@ class _RefreshLinkModalState extends ConsumerState<RefreshLinkModal> {
       child: Container(
         width: 540,
         decoration: BoxDecoration(
-          color: c.bg2,
-          borderRadius: BorderRadius.circular(20),
+          color: c.bg1,
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(color: c.lineHi),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.6),
-              blurRadius: 80,
-              offset: const Offset(0, 30),
-            ),
+          boxShadow: const [
+            BoxShadow(color: Color(0x80000000), blurRadius: 40, offset: Offset(0, 16)),
           ],
         ),
         child: Column(
@@ -204,16 +200,13 @@ class _RefreshLinkModalState extends ConsumerState<RefreshLinkModal> {
                       style: c.text.monoSm(color: c.low).copyWith(fontSize: 11),
                     ),
                   const SizedBox(height: 18),
-                  Text(
-                    'NEW LINK',
-                    style: c.text.monoXs().copyWith(letterSpacing: 0.1 * 10.5, fontSize: 10.5),
-                  ),
+                  Text('New link', style: c.text.fieldLabel()),
                   const SizedBox(height: 8),
                   Container(
                     height: 44,
                     decoration: BoxDecoration(
-                      color: c.bg0,
-                      borderRadius: BorderRadius.circular(10),
+                      color: c.input,
+                      borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                         color: _error != null ? c.danger.withValues(alpha: 0.5) : c.line,
                       ),
@@ -284,8 +277,8 @@ class _RefreshLinkModalState extends ConsumerState<RefreshLinkModal> {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
-        gradient: c.accentSoftGradient,
-        borderRadius: BorderRadius.circular(10),
+        color: c.accentWash,
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: c.accent.withValues(alpha: 0.22)),
       ),
       child: Column(

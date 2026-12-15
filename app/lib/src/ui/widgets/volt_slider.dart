@@ -104,13 +104,6 @@ class VoltSlider extends StatelessWidget {
                               color: c.hi,
                               shape: BoxShape.circle,
                               border: Border.all(color: c.accentInk, width: 3),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black38,
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
                             ),
                           ),
                         ),

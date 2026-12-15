@@ -16,8 +16,17 @@ import '../../widgets/list_tools.dart';
 import '../../widgets/s_btn.dart';
 import '../../widgets/s_menu.dart';
 import '../../widgets/segmented_control.dart';
-import '../../widgets/pill.dart';
 
+/// The Completed table's columns after the name.
+const _sizeW = 84.0;
+const _whenW = 96.0;
+const _avgW = 100.0;
+const _sumW = 140.0;
+const _actionsW = 96.0;
+const _gap = 14.0;
+
+/// Finished downloads: a table on desktop (by day when in date order), rows on
+/// a phone, or a grid.
 class CompletedScreen extends ConsumerStatefulWidget {
   const CompletedScreen({super.key});
 
@@ -26,7 +35,7 @@ class CompletedScreen extends ConsumerStatefulWidget {
 }
 
 class _CompletedScreenState extends ConsumerState<CompletedScreen> {
-  String _view = 'list';
+  bool _grid = false;
 
   @override
   Widget build(BuildContext context) {
@@ -35,128 +44,148 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
     final filter = ref.watch(listFilterProvider);
     final order = ref.watch(settingsProvider.select((s) => s.doneSort));
     final data = sortDone(all.where(filter.showsDone), order);
-    final totalBytes = data.fold(0, (a, d) => a + d.totalBytes);
     final compact = isCompact(context);
     final narrowed = filter.searching || filter.kind != null;
-    final count = data.length == all.length
-        ? '${all.length} files · ${fmtBytes(totalBytes)} total'
-        : '${data.length} of ${all.length} files · ${fmtBytes(totalBytes)}';
+    final bytes = data.fold(0, (a, d) => a + d.totalBytes);
+    final checked = data.where((d) => d.checksumVerified == true).length;
+    final latest = data.isEmpty
+        ? null
+        : data.map((d) => d.completedAt).reduce((a, b) => a.isAfter(b) ? a : b);
+    final summary = latest == null
+        ? 'Nothing here yet'
+        : [
+            '${fmtBytes(bytes)} in all',
+            'the last one finished ${timeAgo(latest)}',
+            if (checked > 0) '$checked checked against a checksum',
+          ].join(' · ');
 
-    return Padding(
-      padding: compact
-          ? const EdgeInsets.fromLTRB(16, 16, 16, 0)
-          : const EdgeInsets.fromLTRB(24, 24, 24, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(count, style: c.text.monoSm(), overflow: TextOverflow.ellipsis),
-              ),
-              SortButton<DoneSort>(
-                value: order,
-                options: DoneSort.values,
-                label: (o) => o.label,
-                compact: compact,
-                onChanged: ref.read(settingsProvider.notifier).setDoneSort,
-              ),
-              // the sidebar's Library does this on desktop
-              if (compact) KindFilterButton(counts: countKinds(all)),
-              SizedBox(width: compact ? 4 : 10),
-              SSegmented<String>(
-                value: _view,
-                onChanged: (v) => setState(() => _view = v),
-                options: const [
-                  SOption(value: 'list', icon: Icons.format_list_bulleted_rounded),
-                  SOption(value: 'grid', icon: Icons.grid_view_rounded),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          // lazy list/grid — only viewport items are built
-          Expanded(
-            child: data.isEmpty && narrowed
-                ? const SingleChildScrollView(child: NoMatches())
-                : _view == 'list'
-                ? _buildList(data, compact)
-                : _buildGrid(data, compact),
-          ),
-        ],
-      ),
+    final body = data.isEmpty
+        ? SingleChildScrollView(
+            child: narrowed
+                ? const NoMatches(active: false)
+                : Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 48),
+                    child: Center(
+                      child: Text(
+                        'Downloads land here when they finish',
+                        style: c.text.uiMd(color: c.mid),
+                      ),
+                    ),
+                  ),
+          )
+        : _grid
+        ? _buildGrid(data, compact)
+        : compact
+        ? _buildRows(data)
+        : _buildTable(data, order);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PageHeader(
+          title: filter.kind?.label ?? 'Completed',
+          count: data.length == all.length ? '${all.length}' : '${data.length} of ${all.length}',
+          summary: Text(summary),
+          compact: compact,
+          actions: [
+            SortButton<DoneSort>(
+              value: order,
+              options: DoneSort.values,
+              label: (o) => o.label,
+              compact: compact,
+              onChanged: ref.read(settingsProvider.notifier).setDoneSort,
+            ),
+            // the sidebar's Library does this on desktop
+            if (compact) KindFilterButton(counts: countKinds(all)),
+            SizedBox(width: compact ? 4 : 0),
+            SSegmented<bool>(
+              value: _grid,
+              onChanged: (v) => setState(() => _grid = v),
+              options: const [
+                SOption(value: false, icon: Icons.format_list_bulleted_rounded),
+                SOption(value: true, icon: Icons.grid_view_rounded),
+              ],
+            ),
+          ],
+        ),
+        if (!compact && !_grid && data.isNotEmpty) const _TableHeader(),
+        Expanded(child: body),
+      ],
     );
   }
 
-  /// On a phone a row keeps the name and details; the speed and the buttons
-  /// don't fit beside them.
-  Widget _buildList(List<CompletedDownload> data, bool compact) {
+  /// Desktop: the table, with a heading for each day when in date order.
+  Widget _buildTable(List<CompletedDownload> data, DoneSort order) {
+    final byDay = order == DoneSort.newest || order == DoneSort.oldest;
+    final now = DateTime.now();
+    final entries = <Object>[];
+    String? day;
+    for (final d in data) {
+      final g = dayGroup(d.completedAt, now);
+      if (byDay && g != day) entries.add(g);
+      day = g;
+      entries.add(d);
+    }
+    // shading starts again under each day's heading
+    final shade = <int>[];
+    var row = 0;
+    for (final e in entries) {
+      if (e is String) row = 0;
+      shade.add(e is String ? 0 : row++);
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 24),
+      itemCount: entries.length,
+      itemBuilder: (_, i) {
+        final e = entries[i];
+        if (e is String) return _DayHeading(e);
+        final d = e as CompletedDownload;
+        return _DoneRow(d: d, shaded: shade[i].isOdd, onAct: (a) => _act(a, d));
+      },
+    );
+  }
+
+  /// A phone: one line of name and one of details, then the ⋯.
+  Widget _buildRows(List<CompletedDownload> data) {
     final c = context.colors;
     return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 40),
+      padding: const EdgeInsets.only(bottom: 24),
       itemCount: data.length,
       itemBuilder: (_, i) {
         final d = data[i];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Container(
-            decoration: BoxDecoration(
-              color: c.bg1,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.line),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              children: [
-                ExtChip(name: d.name, type: d.fileType, size: 42),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        d.name,
-                        style: c.text.uiMd().copyWith(fontWeight: FontWeight.w500),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '${d.host} · ${fmtBytes(d.totalBytes)} · ${timeAgo(d.completedAt)}',
-                        style: c.text.monoSm(),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                if (!compact) ...[
-                  Pill(
-                    tone: PillTone.mint,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.check_rounded, size: 11),
-                        const SizedBox(width: 5),
-                        Text('${fmtSpeed(d.avgSpeedBps)} avg'),
-                      ],
+        return Container(
+          height: 66,
+          padding: const EdgeInsets.only(left: 16, right: 6),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: c.line)),
+          ),
+          child: Row(
+            children: [
+              ExtChip(name: d.name, type: d.fileType, size: 36),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      d.name,
+                      style: c.text.uiMd(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  SIconBtn(
-                    icon: Icons.open_in_new_rounded,
-                    size: 32,
-                    tooltip: 'Open',
-                    onPressed: () => FileActions.open(d.path),
-                  ),
-                  SIconBtn(
-                    icon: Icons.folder_open_rounded,
-                    size: 32,
-                    tooltip: 'Show in folder',
-                    onPressed: () => FileActions.showInFolder(d.path),
-                  ),
-                  _MoreButton(size: 32, onSelected: (a) => _act(a, d)),
-                ],
-              ],
-            ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${d.host} · ${fmtBytes(d.totalBytes)} · ${timeAgo(d.completedAt)}',
+                      style: c.text.uiSm(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              _MoreButton(size: 44, onSelected: (a) => _act(a, d)),
+            ],
           ),
         );
       },
@@ -166,12 +195,14 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
   Widget _buildGrid(List<CompletedDownload> data, bool compact) {
     final c = context.colors;
     return GridView.builder(
-      padding: const EdgeInsets.only(bottom: 40),
+      padding: compact
+          ? const EdgeInsets.fromLTRB(16, 4, 16, 24)
+          : const EdgeInsets.fromLTRB(24, 4, 24, 24),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: compact ? 2 : 3,
         mainAxisSpacing: 12,
         crossAxisSpacing: 12,
-        childAspectRatio: compact ? 1.25 : 1.8,
+        childAspectRatio: compact ? 1.25 : 1.9,
       ),
       itemCount: data.length,
       itemBuilder: (_, i) {
@@ -179,28 +210,32 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
         return Container(
           decoration: BoxDecoration(
             color: c.bg1,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(color: c.line),
           ),
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  ExtChip(name: d.name, type: d.fileType, size: 48, radius: 13),
+                  ExtChip(name: d.name, type: d.fileType, size: 40),
                   _MoreButton(size: 30, onSelected: (a) => _act(a, d)),
                 ],
               ),
-              const SizedBox(height: 16),
+              const Spacer(),
               Text(
                 d.name,
-                style: c.text.uiBase().copyWith(fontWeight: FontWeight.w500),
+                style: c.text.uiBase(weight: FontWeight.w500),
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 5),
-              Text('${fmtBytes(d.totalBytes)} · ${timeAgo(d.completedAt)}', style: c.text.monoSm()),
+              const SizedBox(height: 4),
+              Text(
+                '${fmtBytes(d.totalBytes)} · ${timeAgo(d.completedAt)}',
+                style: c.text.monoSm(color: c.mid),
+              ),
             ],
           ),
         );
@@ -230,6 +265,203 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
   }
 }
 
+class _TableHeader extends StatelessWidget {
+  const _TableHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final style = c.text.uiSm(color: c.mid);
+    return Container(
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.line)),
+      ),
+      child: Row(
+        spacing: _gap,
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(left: 42),
+              child: Text('Name', style: style),
+            ),
+          ),
+          SizedBox(
+            width: _sizeW,
+            child: Text('Size', style: style),
+          ),
+          SizedBox(
+            width: _whenW,
+            child: Text('Finished', style: style),
+          ),
+          SizedBox(
+            width: _avgW,
+            child: Text('Average', style: style),
+          ),
+          SizedBox(
+            width: _sumW,
+            child: Text('Checksum', style: style),
+          ),
+          const SizedBox(width: _actionsW),
+        ],
+      ),
+    );
+  }
+}
+
+class _DayHeading extends StatelessWidget {
+  const _DayHeading(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 6),
+      child: Text(
+        label,
+        style: c.text.uiSm(color: c.soft).copyWith(fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+}
+
+/// One finished download as a table row.
+class _DoneRow extends StatefulWidget {
+  const _DoneRow({required this.d, required this.shaded, required this.onAct});
+
+  final CompletedDownload d;
+  final bool shaded;
+  final ValueChanged<_Action> onAct;
+
+  @override
+  State<_DoneRow> createState() => _DoneRowState();
+}
+
+class _DoneRowState extends State<_DoneRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final d = widget.d;
+    final verified = d.checksumVerified;
+    final (sumIcon, sumText, sumColor) = verified == true
+        ? (Icons.check_rounded, 'Verified', c.mint)
+        : verified == false
+        ? (Icons.error_outline_rounded, 'Mismatch', c.danger)
+        : d.checksum != null
+        ? (Icons.tag_rounded, _short(d.checksum!), c.mid)
+        : (null, '—', c.low);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Container(
+        height: 52,
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        color: _hovered
+            ? c.bg2
+            : widget.shaded
+            ? c.zebra
+            : Colors.transparent,
+        child: Row(
+          spacing: _gap,
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  ExtChip(name: d.name, type: d.fileType),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          d.name,
+                          style: c.text.uiBase(weight: FontWeight.w500),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          d.host,
+                          style: c.text.uiSm(color: c.low),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(
+              width: _sizeW,
+              child: Text(fmtBytes(d.totalBytes), style: c.text.monoSm(color: c.soft)),
+            ),
+            SizedBox(
+              width: _whenW,
+              child: Text(timeAgo(d.completedAt), style: c.text.uiSm()),
+            ),
+            SizedBox(
+              width: _avgW,
+              child: Text(fmtSpeed(d.avgSpeedBps), style: c.text.monoSm(color: c.mid)),
+            ),
+            SizedBox(
+              width: _sumW,
+              child: Row(
+                children: [
+                  if (sumIcon != null) ...[
+                    Icon(sumIcon, size: 13, color: sumColor),
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(
+                    child: Text(
+                      sumText,
+                      style: c.text.monoSm(color: sumColor),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(
+              width: _actionsW,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                spacing: 2,
+                children: [
+                  SIconBtn(
+                    icon: Icons.open_in_new_rounded,
+                    size: 28,
+                    tooltip: 'Open',
+                    onPressed: () => widget.onAct(_Action.open),
+                  ),
+                  SIconBtn(
+                    icon: Icons.folder_open_rounded,
+                    size: 28,
+                    tooltip: 'Show in folder',
+                    onPressed: () => widget.onAct(_Action.showInFolder),
+                  ),
+                  _MoreButton(size: 28, onSelected: widget.onAct),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The first and last four of a hash: enough to tell two apart.
+  static String _short(String h) =>
+      h.length > 12 ? '${h.substring(0, 4)}…${h.substring(h.length - 4)}' : h;
+}
+
 enum _Action { open, showInFolder, copyLink, downloadAgain, remove }
 
 /// The ⋯ on a finished download.
@@ -251,8 +483,11 @@ class _MoreButton extends StatelessWidget {
 
   Future<void> _show(BuildContext context) async {
     final picked = await showSMenu<_Action>(context, [
-      const SMenuItem(_Action.open, 'Open', icon: Icons.open_in_new_rounded),
-      const SMenuItem(_Action.showInFolder, 'Show in folder', icon: Icons.folder_open_rounded),
+      // the file itself, where the system can open it
+      if (isDesktop) ...[
+        const SMenuItem(_Action.open, 'Open', icon: Icons.open_in_new_rounded),
+        const SMenuItem(_Action.showInFolder, 'Show in folder', icon: Icons.folder_open_rounded),
+      ],
       const SMenuItem(_Action.copyLink, 'Copy link', icon: Icons.link_rounded),
       const SMenuItem(_Action.downloadAgain, 'Download again', icon: Icons.download_rounded),
       null,

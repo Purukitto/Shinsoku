@@ -36,9 +36,6 @@ class SToggle extends StatelessWidget {
             gradient: value ? c.accentGradient : null,
             color: value ? null : c.bg4,
             borderRadius: BorderRadius.circular(h),
-            boxShadow: value
-                ? [BoxShadow(color: c.accent.withValues(alpha: 0.35), blurRadius: 12)]
-                : null,
           ),
           // AnimatedAlign slides the knob without a Positioned/ParentDataWidget,
           // which avoids the semantics parent-data conflict on Windows.

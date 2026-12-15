@@ -38,6 +38,65 @@ Map<FileKind, int> countKinds(Iterable<CompletedDownload> done) {
   return {for (final k in FileKind.values) k: ?counts[k]};
 }
 
+/// Where an unfinished download stands: the sidebar's By state, and the
+/// chips above a phone's list.
+enum ActiveState {
+  running('Running'),
+  waiting('Waiting'),
+  paused('Paused'),
+  failed('Failed');
+
+  const ActiveState(this.label);
+
+  final String label;
+
+  /// Null for a finished download.
+  static ActiveState? of(DownloadItem d) => switch (d.status) {
+    DownloadStatus.downloading => running,
+    DownloadStatus.queued => waiting,
+    DownloadStatus.paused => paused,
+    DownloadStatus.error => failed,
+    DownloadStatus.completed => null,
+  };
+}
+
+/// How many unfinished downloads there are in each state, leaving out states
+/// with none.
+Map<ActiveState, int> countStates(Iterable<DownloadItem> items) {
+  final counts = <ActiveState, int>{};
+  for (final d in items) {
+    final s = ActiveState.of(d);
+    if (s != null) counts[s] = (counts[s] ?? 0) + 1;
+  }
+  return {for (final s in ActiveState.values) s: ?counts[s]};
+}
+
+/// The line under Downloading's title: "4 running at 67.4 MB/s · 1 paused".
+String activeSummary(Map<ActiveState, int> states, String speed) {
+  final parts = [
+    if (states[ActiveState.running] case final n?) '$n running at $speed',
+    if (states[ActiveState.waiting] case final n?) '$n waiting',
+    if (states[ActiveState.paused] case final n?) '$n paused',
+    if (states[ActiveState.failed] case final n?) '$n failed',
+  ];
+  return parts.isEmpty ? 'Nothing to download' : parts.join(' · ');
+}
+
+/// Which day heading a finished download sits under, when Completed is in
+/// date order.
+String dayGroup(DateTime at, DateTime now) {
+  final day = DateTime(at.year, at.month, at.day);
+  final today = DateTime(now.year, now.month, now.day);
+  final days = today.difference(day).inDays;
+  return days <= 0
+      ? 'Today'
+      : days == 1
+      ? 'Yesterday'
+      : days < 7
+      ? 'This week'
+      : 'Earlier';
+}
+
 /// Order of the Downloading list.
 enum ActiveSort {
   /// Running first, then stopped, then waiting; newest first within each.
@@ -112,24 +171,32 @@ List<CompletedDownload> sortDone(Iterable<CompletedDownload> items, DoneSort ord
       DoneSort.size => (a, b) => b.totalBytes.compareTo(a.totalBytes),
     });
 
-/// What narrows the lists down: the search box, and on Completed a kind of file.
+/// What narrows the lists down: the search box, on Downloading a state, and
+/// on Completed a kind of file.
 class ListFilter {
-  const ListFilter({this.search = '', this.kind});
+  const ListFilter({this.search = '', this.kind, this.state});
 
   final String search;
 
   /// Completed shows only this kind; null shows every kind.
   final FileKind? kind;
 
+  /// Downloading shows only this state; null shows every state.
+  final ActiveState? state;
+
   bool get searching => search.trim().isNotEmpty;
 
-  ListFilter withSearch(String search) => ListFilter(search: search, kind: kind);
+  ListFilter withSearch(String search) => ListFilter(search: search, kind: kind, state: state);
 
-  ListFilter withKind(FileKind? kind) => ListFilter(search: search, kind: kind);
+  ListFilter withKind(FileKind? kind) => ListFilter(search: search, kind: kind, state: state);
+
+  ListFilter withState(ActiveState? state) => ListFilter(search: search, kind: kind, state: state);
 
   bool showsDone(CompletedDownload d) =>
       (kind == null || FileKind.of(d.fileType) == kind) &&
       matchesSearch(search, name: d.name, host: d.host, url: d.url);
 
-  bool showsActive(DownloadItem d) => matchesSearch(search, name: d.name, host: d.host, url: d.url);
+  bool showsActive(DownloadItem d) =>
+      (state == null || ActiveState.of(d) == state) &&
+      matchesSearch(search, name: d.name, host: d.host, url: d.url);
 }

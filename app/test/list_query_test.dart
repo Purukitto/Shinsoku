@@ -134,4 +134,57 @@ void main() {
     expect(old.activeSort, ActiveSort.status);
     expect(old.doneSort, DoneSort.newest);
   });
+
+  group('states', () {
+    final list = [
+      item('r', 'a', status: DownloadStatus.downloading),
+      item('w', 'b', status: DownloadStatus.queued),
+      item('p', 'c', status: DownloadStatus.paused),
+      item('p2', 'd', status: DownloadStatus.paused),
+      item('done', 'e', status: DownloadStatus.completed),
+    ];
+
+    test('are counted, leaving out finished downloads and states with none', () {
+      expect(countStates(list), {
+        ActiveState.running: 1,
+        ActiveState.waiting: 1,
+        ActiveState.paused: 2,
+      });
+    });
+
+    test('say where things stand in one line', () {
+      expect(
+        activeSummary(countStates(list), '12.0 MB/s'),
+        '1 running at 12.0 MB/s · 1 waiting · 2 paused',
+      );
+      expect(activeSummary(const {ActiveState.failed: 3}, '0 KB/s'), '3 failed');
+      expect(activeSummary(const {}, '0 KB/s'), 'Nothing to download');
+    });
+
+    test('narrow Downloading alongside the search', () {
+      final paused = const ListFilter().withState(ActiveState.paused);
+      expect(
+        [
+          for (final d in list)
+            if (paused.showsActive(d)) d.id,
+        ],
+        ['p', 'p2'],
+      );
+      expect(
+        [
+          for (final d in list)
+            if (paused.withSearch('d').showsActive(d)) d.id,
+        ],
+        ['p2'],
+      );
+    });
+  });
+
+  test('finished downloads are grouped by day', () {
+    final now = DateTime(2026, 12, 16, 9);
+    expect(dayGroup(DateTime(2026, 12, 16, 0, 5), now), 'Today');
+    expect(dayGroup(DateTime(2026, 12, 15, 23, 50), now), 'Yesterday');
+    expect(dayGroup(DateTime(2026, 12, 11), now), 'This week');
+    expect(dayGroup(DateTime(2026, 11, 2), now), 'Earlier');
+  });
 }

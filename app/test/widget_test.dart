@@ -28,6 +28,7 @@ import 'package:shinsoku/src/ui/desktop/screens/settings_screen.dart';
 import 'package:shinsoku/src/ui/desktop/widgets/download_row.dart';
 import 'package:shinsoku/src/ui/mobile/mobile_download_row.dart';
 import 'package:shinsoku/src/ui/mobile/mobile_shell.dart';
+import 'package:shinsoku/src/ui/widgets/list_tools.dart';
 import 'package:shinsoku/src/ui/widgets/s_toggle.dart';
 import 'package:shinsoku/src/ui/widgets/volt_slider.dart';
 
@@ -367,7 +368,7 @@ void main() {
     final downloads = _FakeDownloads([_waiting]);
     await _pumpRow(tester, downloads);
 
-    expect(find.text('SCHEDULED'), findsOneWidget);
+    expect(find.text('Off-peak'), findsOneWidget);
     expect(find.textContaining('waiting for off-peak hours'), findsOneWidget);
     expect(find.byTooltip('Resume'), findsNothing);
     await tester.tap(find.byTooltip('Start now'));
@@ -624,15 +625,15 @@ void main() {
       ),
     );
 
-    expect(find.text('TOTAL THROUGHPUT'), findsOneWidget);
+    expect(find.byType(ThroughputStrip), findsOneWidget);
     expect(find.text('Downloading  1'), findsOneWidget);
 
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('ACCELERATION'), findsOneWidget);
+    expect(find.text('Acceleration'), findsOneWidget);
     expect(find.bySemanticsLabel('Add a download'), findsNothing);
 
-    await tester.tap(find.text('Downloading  1'));
+    await tester.tap(find.text('Downloading'));
     await tester.pump();
     await tester.tap(find.text('ubuntu.iso'));
     await tester.pumpAndSettle();
@@ -641,7 +642,7 @@ void main() {
 
     await tester.tap(find.text('All downloads'));
     await tester.pumpAndSettle();
-    expect(find.text('TOTAL THROUGHPUT'), findsOneWidget);
+    expect(find.byType(ThroughputStrip), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('Update available')), findsNothing);
   });
 
@@ -783,18 +784,18 @@ void main() {
       ],
     );
 
-    expect(find.text('BROWSERS LET IN'), findsOneWidget);
+    expect(find.text('Browsers let in'), findsOneWidget);
     expect(find.textContaining('A3F-91C'), findsOneWidget);
     expect(find.textContaining('let in today'), findsOneWidget);
     // the pairing code is for an extension that can't ask, so it waits under Manual setup
-    expect(find.text('PAIRING CODE'), findsNothing);
+    expect(find.text('Pairing code'), findsNothing);
     await tester.tap(find.text('Manual setup'));
     await tester.pump();
-    expect(find.text('PAIRING CODE'), findsOneWidget);
+    expect(find.text('Pairing code'), findsOneWidget);
 
     await tester.tap(find.text('Forget'));
     await tester.pump();
-    expect(find.text('BROWSERS LET IN'), findsNothing);
+    expect(find.text('Browsers let in'), findsNothing);
   }, skip: !isDesktop);
 
   testWidgets('a browser asking to be let in is let in from the prompt', (tester) async {
@@ -912,7 +913,7 @@ void main() {
     await tester.pump();
     expect(find.text('ubuntu.iso'), findsOneWidget);
     expect(find.text('fedora.iso'), findsOneWidget);
-    expect(find.text('2 downloads'), findsOneWidget);
+    expect(find.text('Downloading  2'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Search'));
     await tester.pump();
@@ -920,7 +921,7 @@ void main() {
     await tester.pump();
     expect(find.text('ubuntu.iso'), findsNothing);
     expect(find.text('fedora.iso'), findsOneWidget);
-    expect(find.text('1 of 2'), findsOneWidget);
+    expect(find.textContaining('1 of 2'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'debian');
     await tester.pump();
@@ -943,8 +944,15 @@ void main() {
     await tester.pumpWidget(_phoneShell(downloads));
     await tester.pump();
 
-    await tester.tap(find.byTooltip('Pause all'));
-    await tester.tap(find.byTooltip('Resume all'));
+    // on a phone they wait behind the header's ⋯
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pause all'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Resume all'));
+    await tester.pumpAndSettle();
     expect(downloads.pausedAll, 1);
     expect(downloads.resumedAll, 1);
   });
@@ -956,8 +964,11 @@ void main() {
     await tester.pumpWidget(_phoneShell(downloads));
     await tester.pump();
 
-    await tester.tap(find.byTooltip('Pause all'));
-    await tester.tap(find.byTooltip('Resume all'));
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pause all'));
+    await tester.tap(find.text('Resume all'));
+    await tester.pumpAndSettle();
     expect(downloads.pausedAll, 0);
     expect(downloads.resumedAll, 0);
   });
@@ -995,7 +1006,7 @@ void main() {
     container.read(listFilterProvider.notifier).setSearch('b.iso');
     await tester.pump();
     expect(find.text('a.iso'), findsNothing);
-    expect(find.text('1 of 2'), findsOneWidget);
+    expect(find.textContaining('1 of 2'), findsOneWidget);
 
     await tester.tap(find.text('Pause all'));
     expect(downloads.pausedAll, 1);
@@ -1047,13 +1058,122 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('b-backup.zip'), findsOneWidget);
     expect(find.text('c-movie.mp4'), findsNothing);
-    expect(find.textContaining('1 of 3 files'), findsOneWidget);
+    expect(find.text('Archives  1 of 3'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Showing Archives'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Every kind'));
     await tester.pumpAndSettle();
     expect(find.text('c-movie.mp4'), findsOneWidget);
+  });
+
+  testWidgets('the state chips on a phone show one state at a time', (tester) async {
+    _phone(tester);
+    final fedora = _paused.copyWith(id: 'b', name: 'fedora.iso');
+    await tester.pumpWidget(_phoneShell(_FakeDownloads([_running, fedora])));
+    await tester.pump();
+    expect(find.text('ubuntu.iso'), findsOneWidget);
+
+    await tester.tap(find.text('Paused'));
+    await tester.pump();
+    expect(find.text('ubuntu.iso'), findsNothing);
+    expect(find.text('fedora.iso'), findsOneWidget);
+    expect(find.text('Paused  1 of 2'), findsOneWidget);
+
+    await tester.tap(find.text('All'));
+    await tester.pump();
+    expect(find.text('ubuntu.iso'), findsOneWidget);
+  });
+
+  testWidgets('a desktop row opens the download beside the list', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final opened = <String>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          downloadsProvider.overrideWith(() => _FakeDownloads([_running])),
+          settingsProvider.overrideWith(_FakeSettings.new),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: ActiveScreen(onOpenDetail: opened.add, selectedId: 'a'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('ubuntu.iso'));
+    expect(opened, ['a']);
+  });
+
+  testWidgets('the pane beside the list closes', (tester) async {
+    tester.view.physicalSize = const Size(320, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var closed = false;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          downloadsProvider.overrideWith(() => _FakeDownloads([_running])),
+          liveDownloadProvider.overrideWith((ref, id) => Stream.value(_running)),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: DetailScreen(itemId: 'a', pane: true, onBack: () => closed = true),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // a narrow pane, and nothing overflowed
+    expect(find.text('All downloads'), findsNothing);
+    expect(find.text('Pause'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    expect(closed, isTrue);
+  });
+
+  testWidgets('Completed shows checksums and groups by day', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(completedDownloads.clear);
+    CompletedDownload done(String id, String name, DateTime at, {bool? ok, String? sum}) =>
+        CompletedDownload(
+          id: id,
+          name: name,
+          host: 'example.com',
+          fileType: FileType.archive,
+          totalBytes: 1024,
+          avgSpeedBps: 512,
+          completedAt: at,
+          checksum: sum,
+          checksumVerified: ok,
+        );
+    completedDownloads
+      ..clear()
+      ..addAll([
+        done('1', 'new.zip', DateTime.now(), ok: true, sum: 'ab' * 32),
+        done('2', 'old.zip', DateTime.now().subtract(const Duration(days: 30)), sum: 'cd' * 32),
+      ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          downloadsProvider.overrideWith(() => _FakeDownloads(const [])),
+          settingsProvider.overrideWith(_FakeSettings.new),
+        ],
+        child: const MaterialApp(home: Scaffold(body: CompletedScreen())),
+      ),
+    );
+
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Earlier'), findsOneWidget);
+    expect(find.text('Verified'), findsOneWidget);
+    expect(find.text('cdcd…cdcd'), findsOneWidget);
   });
 }
 

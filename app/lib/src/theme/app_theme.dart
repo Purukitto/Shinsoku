@@ -12,6 +12,7 @@ abstract final class AppTheme {
     brightness: brightness,
     scaffoldBackgroundColor: c.bg0,
     fontFamily: kFontUi,
+    fontFamilyFallback: kFontUiFallback,
     colorScheme: ColorScheme(
       brightness: brightness,
       surface: c.bg0,
@@ -27,9 +28,13 @@ abstract final class AppTheme {
       outline: c.line,
     ),
     textTheme: ThemeData(brightness: brightness).textTheme
-        .apply(fontFamily: kFontUi)
+        .apply(fontFamily: kFontUi, fontFamilyFallback: kFontUiFallback)
         .copyWith(
-          bodyMedium: TextStyle(fontFamily: kFontUi, color: c.mid),
+          bodyMedium: TextStyle(
+            fontFamily: kFontUi,
+            fontFamilyFallback: kFontUiFallback,
+            color: c.mid,
+          ),
         ),
     dividerColor: c.line,
     dividerTheme: DividerThemeData(color: c.line, thickness: 1, space: 0),
@@ -37,6 +42,25 @@ abstract final class AppTheme {
       thumbColor: WidgetStateProperty.all(c.bg4),
       radius: const Radius.circular(8),
       thickness: WidgetStateProperty.all(4),
+    ),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(
+        color: c.bg3,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: c.lineHi),
+      ),
+      textStyle: c.text.uiSm(color: c.hi),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      waitDuration: const Duration(milliseconds: 500),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: c.bg3,
+      contentTextStyle: c.text.uiBase(),
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: c.lineHi),
+      ),
     ),
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
