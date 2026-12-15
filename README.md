@@ -43,7 +43,7 @@ User-Agent the browser would have used, so links behind a login still work.
 
 <div align="center">
 
-<img src="docs/screenshots/hero.png" alt="Shinsoku main window with active multi-segment downloads" width="860" />
+<img src="docs/screenshots/hero.png" alt="Shinsoku's main window: downloads as a table, with total speed above" width="860" />
 
 <br/>
 <sub>The main window: live throughput, per-segment progress and the active queue.</sub>
@@ -53,7 +53,7 @@ User-Agent the browser would have used, so links behind a login still work.
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="docs/screenshots/detail.png" alt="Download detail view with segment map, speed chart and checksum" width="100%" /><br/>
+      <img src="docs/screenshots/detail.png" alt="A download open beside the list: progress, parts, details and checksum" width="100%" /><br/>
       <sub><b>Detail</b> — segment map, speed history and checksum</sub>
     </td>
     <td width="50%" align="center" valign="top">
@@ -153,8 +153,13 @@ to downloads whose name, site or link has every word you type. The button above 
 list sorts it, and Shinsoku keeps the order you pick. **Pause all** stops every
 download, waiting ones included; **Resume all** carries them on and retries failed
 ones, except those whose link expired. The sidebar's **Library** shows one kind of
-finished file at a time (on a phone, the filter button on Completed), and **Storage**
-below it shows the free space on the drive downloads go to.
+finished file at a time (on a phone, the filter button on Completed), **By state**
+shows only running, waiting, paused or failed downloads, and **Storage** shows the free
+space on the drive downloads go to. On Windows and Linux, clicking a download opens it
+in a pane beside the list.
+
+How the app looks, and the rules a new screen follows, are in
+[docs/design.md](docs/design.md).
 
 | Setting | Does |
 | --- | --- |

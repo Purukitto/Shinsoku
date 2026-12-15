@@ -27,6 +27,30 @@ the entry is marked **Breaking** under **Changed**.
 - **Show one kind of file.** The Library in the sidebar lists the kinds of file you've
   downloaded, with how many of each, and picking one shows only those under Completed.
   On a phone, the filter button on Completed does the same.
+- **A download beside the list.** On Windows and Linux, clicking a download opens it in
+  a pane to the right of the list, with its progress, parts, details, checksum and
+  everything you can do with it, so the list stays in view. On a phone it still opens
+  a page of its own.
+- **By state.** The sidebar lists running, waiting, paused and failed downloads with
+  how many of each, and picking one shows only those. On a phone, chips above the list
+  do the same.
+- **A status bar** along the bottom of the window: how the downloads stand, whether the
+  browser extension is connected, off-peak hours and free space.
+- Completed shows each file's checksum, or **Verified** when it matched the one you
+  gave, and groups the list by day when it's in date order.
+
+### Changed
+
+- **A calmer, denser look.** One bar across the top holds the logo, search and **Add
+  URL**. Downloads are a table with column names and shaded rows instead of cards, and
+  each list opens with a line saying where things stand, such as "4 running at 67.4
+  MB/s · 1 paused". The accent gradient stays on the logo, the main button, moving
+  progress and the speed line; elsewhere colour only means something: amber for
+  waiting or attention, mint for done, red for failed. Nothing glows. Text uses the
+  system's own font (Segoe UI on Windows, Roboto on Android) with Space Grotesk for
+  headings, and the dimmest grey is lighter, so small text is easier to read.
+  Settings, dialogs, menus and the phone layout follow suit. On a phone, **Pause all**
+  and **Resume all** are in the ⋯ at the top of the list.
 
 ### Fixed
 

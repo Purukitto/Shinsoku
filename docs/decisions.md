@@ -275,9 +275,15 @@ scope unless added later.
   README's licence section adds a GPLv3 section 7 permission to link with the Play
   Billing Library.
 
-## Open
+- **The look** — written down in [design.md](design.md): colour only where it means
+  something, flat panels lit by hairlines, lists as tables, the system's own font for
+  body text with Space Grotesk headings and JetBrains Mono figures. The tokens are
+  `SColors` and `SText` in `app/lib/src/theme/`; new screens use the widgets in
+  `app/lib/src/ui/widgets/` rather than new values. On desktop a selected download
+  opens in a pane beside the list instead of a page of its own, so the list stays in
+  view; a phone keeps a page, which uses the same single column.
 
-- **Theming system**, once design assets for it are provided.
+## Open
 - **Committing generated bridge files.** They are committed today: CI and release
   builds use them and never run codegen, so they must be regenerated and committed in
   the same commit as any change to `core/src/api.rs`.
