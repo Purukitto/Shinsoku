@@ -1633,3 +1633,103 @@ async fn per_download_connections_can_pass_the_default() {
     assert_eq!(manager.get(&fewer).unwrap().connections, 2);
     assert_eq!(manager.get(&silly).unwrap().connections, MAX_CONNECTIONS);
 }
+
+// ── pause all / resume all ──────────────────────────────────────────────────
+
+/// Pause all stops the running download and the ones waiting behind it in one
+/// step, so none starts in the slot it leaves; Resume all carries them all on.
+#[tokio::test]
+async fn pause_all_stops_running_and_waiting_downloads() {
+    let data = Arc::new(make_data(600_000));
+    let addr = serve(data.clone()).await;
+    let (manager, dir) = sched_manager("pause_all");
+    manager.set_max_simultaneous(1);
+    manager.set_speed_limit(150_000);
+    let add = |name: &str| {
+        manager.add(
+            format!("http://{addr}/{name}"),
+            dir.to_string_lossy().to_string(),
+            2,
+            vec![],
+            None,
+            false,
+        )
+    };
+    let ids = [add("a.bin"), add("b.bin"), add("c.bin")];
+    // the oldest runs first, the other two wait for its slot
+    let first = wait_until(&manager, &ids[0], |it| it.downloaded_bytes > 0).await;
+    assert_eq!(first.status, DownloadStatus::Downloading);
+
+    manager.pause_all();
+    for id in &ids {
+        assert_eq!(manager.get(id).unwrap().status, DownloadStatus::Paused);
+    }
+    // let the run unwind, then check nothing moves
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let held: Vec<DownloadItem> = ids.iter().map(|id| manager.get(id).unwrap()).collect();
+    for it in &held {
+        assert_eq!(it.status, DownloadStatus::Paused, "{} started", it.filename);
+    }
+    assert_eq!(held[1].downloaded_bytes + held[2].downloaded_bytes, 0);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(
+        manager.get(&ids[0]).unwrap().downloaded_bytes,
+        held[0].downloaded_bytes,
+        "kept going"
+    );
+
+    manager.set_speed_limit(0);
+    manager.resume_all();
+    let running = ids
+        .iter()
+        .filter(|id| manager.get(id).unwrap().status == DownloadStatus::Downloading)
+        .count();
+    assert!(running <= 1, "{running} running at once");
+    for id in &ids {
+        assert_eq!(wait_done(&manager, id).await, DownloadStatus::Completed);
+        assert_saved(&manager, id, &data).await;
+    }
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+/// Resume all runs a failed download again, but leaves one whose link expired
+/// waiting for a new link, since running it again can't help.
+#[tokio::test]
+async fn resume_all_retries_failures_but_not_expired_links() {
+    let (manager, dir) = refresh_manager("resume_all");
+    let expired = refused_at_once(&manager, &dir).await;
+    let gone = manager.get(&expired).unwrap();
+    assert!(gone.link_expired);
+    let (addr, gets) = serve_faulty(
+        Arc::new(make_data(200_000)),
+        Arc::new(|_| Fault::DropAfter(50_000)),
+    )
+    .await;
+    let failed = manager.add(
+        format!("http://{addr}/blob.bin"),
+        dir.to_string_lossy().to_string(),
+        1,
+        vec![],
+        None,
+        false,
+    );
+    assert_eq!(wait_done(&manager, &failed).await, DownloadStatus::Error);
+    let before = gets.load(Ordering::SeqCst);
+
+    manager.resume_all();
+    for _ in 0..200 {
+        if gets.load(Ordering::SeqCst) > before {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(
+        gets.load(Ordering::SeqCst) > before,
+        "the failed download didn't run again"
+    );
+    let still = manager.get(&expired).unwrap();
+    assert_eq!(still.status, DownloadStatus::Error);
+    assert!(still.link_expired);
+    assert_eq!(still.error, gone.error);
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}

@@ -322,6 +322,75 @@ impl QueueManager {
         schedule_persist(&self.shared);
     }
 
+    /// Stop everything that is running or waiting to run. Waiting downloads stop
+    /// in the same step, so none starts in the slot a running one leaves.
+    pub fn pause_all(&self) {
+        let paused: Vec<String> = {
+            let mut inner = self.shared.inner.write().unwrap();
+            inner
+                .items
+                .values_mut()
+                .filter(|it| {
+                    matches!(
+                        it.status,
+                        DownloadStatus::Downloading | DownloadStatus::Queued
+                    )
+                })
+                .map(|it| {
+                    it.status = DownloadStatus::Paused;
+                    it.speed_bps = 0;
+                    it.id.clone()
+                })
+                .collect()
+        };
+        if paused.is_empty() {
+            return;
+        }
+        {
+            let active = self.shared.active.lock().unwrap();
+            for id in &paused {
+                if let Some(a) = active.get(id) {
+                    a.cancel.cancel();
+                }
+            }
+        }
+        for id in &paused {
+            emit_item(&self.shared, id);
+        }
+        schedule_persist(&self.shared);
+    }
+
+    /// Queue every paused download, and every failed one a retry could help.
+    /// One whose link expired needs a new link instead, so it stays as it is.
+    /// They start as slots free up; scheduled ones wait for off-peak hours.
+    pub fn resume_all(&self) {
+        let queued: Vec<String> = {
+            let mut inner = self.shared.inner.write().unwrap();
+            inner
+                .items
+                .values_mut()
+                .filter(|it| match it.status {
+                    DownloadStatus::Paused => true,
+                    DownloadStatus::Error => !it.link_expired,
+                    _ => false,
+                })
+                .map(|it| {
+                    it.status = DownloadStatus::Queued;
+                    it.error = None;
+                    it.id.clone()
+                })
+                .collect()
+        };
+        if queued.is_empty() {
+            return;
+        }
+        schedule(&self.shared);
+        for id in &queued {
+            emit_item(&self.shared, id);
+        }
+        schedule_persist(&self.shared);
+    }
+
     pub fn remove(&self, id: &str) {
         if let Some(a) = self.shared.active.lock().unwrap().get(id) {
             a.cancel.cancel();
@@ -813,12 +882,13 @@ fn start_download(shared: Arc<Shared>, id: String) {
     {
         let mut inner = shared.inner.write().unwrap();
         match inner.items.get_mut(&id) {
-            Some(it) => {
+            // still waiting: a pause since `schedule` picked it keeps it stopped
+            Some(it) if matches!(it.status, DownloadStatus::Queued) => {
                 it.status = DownloadStatus::Downloading;
                 it.retry_count = 0;
                 it.link_expired = false;
             }
-            None => {
+            _ => {
                 shared.active.lock().unwrap().remove(&id);
                 return;
             }

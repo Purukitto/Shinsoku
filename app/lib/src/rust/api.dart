@@ -61,6 +61,15 @@ void resumeDownload({required ShinsokuEngine engine, required String id}) =>
 void removeDownload({required ShinsokuEngine engine, required String id}) =>
     RustLib.instance.api.crateApiRemoveDownload(engine: engine, id: id);
 
+/// Stop every download that is running or waiting to run.
+void pauseAll({required ShinsokuEngine engine}) =>
+    RustLib.instance.api.crateApiPauseAll(engine: engine);
+
+/// Queue every paused download, and every failed one except those whose link
+/// expired; they start as slots free up.
+void resumeAll({required ShinsokuEngine engine}) =>
+    RustLib.instance.api.crateApiResumeAll(engine: engine);
+
 /// Run a download only during off-peak hours (`on`), or as soon as a slot is
 /// free. Scheduling a stopped download queues it for the next off-peak hours.
 void setScheduled({required ShinsokuEngine engine, required String id, required bool on_}) =>
@@ -97,6 +106,12 @@ Future<List<DownloadProgress>> getProgress({required ShinsokuEngine engine}) =>
 
 Future<DownloadItem?> getDownload({required ShinsokuEngine engine, required String id}) =>
     RustLib.instance.api.crateApiGetDownload(engine: engine, id: id);
+
+/// Space on the drive holding `path` (or the nearest folder above it that
+/// exists); `None` when the system can't say. Not sync: a network drive can be
+/// slow to answer.
+Future<DiskSpace?> diskSpace({required String path}) =>
+    RustLib.instance.api.crateApiDiskSpace(path: path);
 
 /// HEAD-probe a URL for the Add dialog. One-shot client (runs on the bridge
 /// runtime, not the engine's pool). An `.m3u8` URL is reported as an HLS stream
@@ -246,6 +261,25 @@ class CaptureStatus {
           port == other.port &&
           lastSeenMs == other.lastSeenMs &&
           captures == other.captures;
+}
+
+/// Bytes on the drive that holds a folder; `free` is what may still be written.
+class DiskSpace {
+  final BigInt freeBytes;
+  final BigInt totalBytes;
+
+  const DiskSpace({required this.freeBytes, required this.totalBytes});
+
+  @override
+  int get hashCode => freeBytes.hashCode ^ totalBytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DiskSpace &&
+          runtimeType == other.runtimeType &&
+          freeBytes == other.freeBytes &&
+          totalBytes == other.totalBytes;
 }
 
 /// The download waiting for a captured link, and why the last link sent to it
