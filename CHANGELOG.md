@@ -11,6 +11,8 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
 ### Added
 
 - **Search your downloads.** The search box at the top now works: type part of a
@@ -256,7 +258,8 @@ changes ship here.
 - Request headers attached to a download, including forwarded cookies, are stored in
   plain text in the app's data folder.
 
-[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Purukitto/Shinsoku/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/Purukitto/Shinsoku/compare/v0.3.0...v0.4.1
 [0.3.0]: https://github.com/Purukitto/Shinsoku/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Purukitto/Shinsoku/compare/v0.1.0...v0.2.1
