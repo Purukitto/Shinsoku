@@ -957,6 +957,8 @@ async fn run_download(shared: Arc<Shared>, id: String, cancel: CancellationToken
     // on a large file doesn't stall the UI at "downloading 100%".
     if let Some(dest) = completed_dest {
         compute_checksum(&shared, &id, &dest).await;
+        // tell the UI, which shows the checksum beside the finished file
+        emit_item(&shared, &id);
         schedule_persist(&shared);
     }
 }
