@@ -4,13 +4,15 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:path_provider/path_provider.dart';
 
+import '../models/list_query.dart';
 import '../models/off_peak.dart';
 
 /// User-tunable engine + app settings. Engine-applied values (connections,
 /// simultaneous, download limit, categorize, off-peak hours) are pushed into the Rust
 /// core on load and on change; the rest gate app-side behaviour (download folder,
-/// clipboard monitor, notifications, appearance) or are stored for a feature not yet
-/// active (upload cap — there is no seeding/upload path in the engine yet).
+/// clipboard monitor, notifications, appearance, list order) or are stored for a
+/// feature not yet active (upload cap — there is no seeding/upload path in the engine
+/// yet).
 class AppSettings {
   const AppSettings({
     this.maxConnections = 8,
@@ -29,6 +31,8 @@ class AppSettings {
     this.themeMode = ThemeMode.system,
     this.pureBlack = false,
     this.accent = 'volt',
+    this.activeSort = ActiveSort.status,
+    this.doneSort = DoneSort.newest,
   });
 
   final int maxConnections; // segments per download
@@ -61,6 +65,12 @@ class AppSettings {
 
   final String accent; // an SAccent id
 
+  /// Order of the Downloading list.
+  final ActiveSort activeSort;
+
+  /// Order of the Completed list.
+  final DoneSort doneSort;
+
   OffPeakHours get offPeakHours =>
       OffPeakHours(startMin: offPeakStartMin, endMin: offPeakEndMin, days: offPeakDays);
 
@@ -81,6 +91,8 @@ class AppSettings {
     ThemeMode? themeMode,
     bool? pureBlack,
     String? accent,
+    ActiveSort? activeSort,
+    DoneSort? doneSort,
   }) => AppSettings(
     maxConnections: maxConnections ?? this.maxConnections,
     maxSimultaneous: maxSimultaneous ?? this.maxSimultaneous,
@@ -98,6 +110,8 @@ class AppSettings {
     themeMode: themeMode ?? this.themeMode,
     pureBlack: pureBlack ?? this.pureBlack,
     accent: accent ?? this.accent,
+    activeSort: activeSort ?? this.activeSort,
+    doneSort: doneSort ?? this.doneSort,
   );
 
   Map<String, dynamic> toJson() => {
@@ -118,6 +132,8 @@ class AppSettings {
     'themeMode': themeMode.name,
     'pureBlack': pureBlack,
     'accent': accent,
+    'activeSort': activeSort.name,
+    'doneSort': doneSort.name,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> m) {
@@ -139,6 +155,8 @@ class AppSettings {
       themeMode: ThemeMode.values.asNameMap()[m['themeMode']] ?? d.themeMode,
       pureBlack: m['pureBlack'] as bool? ?? d.pureBlack,
       accent: m['accent'] as String? ?? d.accent,
+      activeSort: ActiveSort.values.asNameMap()[m['activeSort']] ?? d.activeSort,
+      doneSort: DoneSort.values.asNameMap()[m['doneSort']] ?? d.doneSort,
     );
   }
 }

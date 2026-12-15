@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../providers/downloads_provider.dart';
+import '../../widgets/list_tools.dart';
 import '../widgets/download_row.dart';
 import '../widgets/speed_hero.dart';
 
@@ -17,11 +18,13 @@ class ActiveScreen extends ConsumerWidget {
 
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
-      itemCount: ids.length + 1,
+      // the throughput hero, the list's header, then the rows or a no-match note
+      itemCount: 2 + (ids.isEmpty ? 1 : ids.length),
       itemBuilder: (context, i) {
-        // index 0 is the throughput hero (it watches its own data)
         if (i == 0) return const RepaintBoundary(child: SpeedHero());
-        final id = ids[i - 1];
+        if (i == 1) return ActiveListHeader(shown: ids.length);
+        if (ids.isEmpty) return const NoMatches();
+        final id = ids[i - 2];
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: RepaintBoundary(

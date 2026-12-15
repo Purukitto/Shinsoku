@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shinsoku/src/models/download_item.dart';
+import 'package:shinsoku/src/models/list_query.dart';
 import 'package:shinsoku/src/platform.dart';
 import 'package:shinsoku/src/providers/autostart_provider.dart';
 import 'package:shinsoku/src/providers/capture_provider.dart';
 import 'package:shinsoku/src/providers/downloads_provider.dart';
+import 'package:shinsoku/src/providers/list_provider.dart';
 import 'package:shinsoku/src/providers/settings_provider.dart';
 import 'package:shinsoku/src/providers/version_provider.dart';
 import 'package:shinsoku/src/rust/api.dart' as rust;
@@ -19,6 +21,7 @@ import 'package:shinsoku/src/services/settings_service.dart';
 import 'package:shinsoku/src/services/version_service.dart';
 import 'package:shinsoku/src/ui/desktop/modals/add_modal.dart';
 import 'package:shinsoku/src/ui/desktop/modals/pair_prompt.dart';
+import 'package:shinsoku/src/ui/desktop/screens/active_screen.dart';
 import 'package:shinsoku/src/ui/desktop/screens/completed_screen.dart';
 import 'package:shinsoku/src/ui/desktop/screens/detail_screen.dart';
 import 'package:shinsoku/src/ui/desktop/screens/settings_screen.dart';
@@ -49,6 +52,15 @@ class _FakeDownloads extends DownloadsNotifier {
 
   @override
   void pause(String id) => paused.add(id);
+
+  int pausedAll = 0;
+  int resumedAll = 0;
+
+  @override
+  void pauseAll() => pausedAll++;
+
+  @override
+  void resumeAll() => resumedAll++;
 
   @override
   Future<String?> refreshLink(String id, String url) async {
@@ -82,6 +94,12 @@ class _FakeSettings extends SettingsNotifier {
 
   @override
   AppSettings build() => initial;
+
+  @override
+  void setActiveSort(ActiveSort order) => state = state.copyWith(activeSort: order);
+
+  @override
+  void setDoneSort(DoneSort order) => state = state.copyWith(doneSort: order);
 }
 
 /// Records the folders Settings picks, without writing the settings file.
@@ -885,6 +903,157 @@ void main() {
     expect(slider.value, 4);
     expect(slider.max, 16);
     expect(started, isNull);
+  });
+
+  testWidgets('the phone searches the list and says when nothing matches', (tester) async {
+    _phone(tester);
+    final fedora = _paused.copyWith(id: 'b', name: 'fedora.iso', host: 'fedora.example.org');
+    await tester.pumpWidget(_phoneShell(_FakeDownloads([_running, fedora])));
+    await tester.pump();
+    expect(find.text('ubuntu.iso'), findsOneWidget);
+    expect(find.text('fedora.iso'), findsOneWidget);
+    expect(find.text('2 downloads'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'FEDORA');
+    await tester.pump();
+    expect(find.text('ubuntu.iso'), findsNothing);
+    expect(find.text('fedora.iso'), findsOneWidget);
+    expect(find.text('1 of 2'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'debian');
+    await tester.pump();
+    expect(find.text('Nothing matches “debian”'), findsOneWidget);
+    await tester.tap(find.text('Clear search'));
+    await tester.pump();
+    expect(find.text('ubuntu.iso'), findsOneWidget);
+    expect(find.text('fedora.iso'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+
+    await tester.tap(find.byTooltip('Close search'));
+    await tester.pump();
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byTooltip('Search'), findsOneWidget);
+  });
+
+  testWidgets('Pause all and Resume all act on the whole list', (tester) async {
+    _phone(tester);
+    final downloads = _FakeDownloads([_running, _paused.copyWith(id: 'b')]);
+    await tester.pumpWidget(_phoneShell(downloads));
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('Pause all'));
+    await tester.tap(find.byTooltip('Resume all'));
+    expect(downloads.pausedAll, 1);
+    expect(downloads.resumedAll, 1);
+  });
+
+  testWidgets('Pause all and Resume all wait for something to act on', (tester) async {
+    _phone(tester);
+    // nothing running, and the only stopped one needs a new link
+    final downloads = _FakeDownloads([_expired]);
+    await tester.pumpWidget(_phoneShell(downloads));
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('Pause all'));
+    await tester.tap(find.byTooltip('Resume all'));
+    expect(downloads.pausedAll, 0);
+    expect(downloads.resumedAll, 0);
+  });
+
+  testWidgets('the desktop list header sorts, and pauses everything', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final downloads = _FakeDownloads([
+      _running.copyWith(name: 'b.iso'),
+      _paused.copyWith(id: 'b', name: 'a.iso'),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          downloadsProvider.overrideWith(() => downloads),
+          settingsProvider.overrideWith(_FakeSettings.new),
+        ],
+        child: MaterialApp(
+          home: Scaffold(body: ActiveScreen(onOpenDetail: (_) {})),
+        ),
+      ),
+    );
+    double top(String name) => tester.getTopLeft(find.text(name)).dy;
+    expect(top('b.iso'), lessThan(top('a.iso'))); // running first
+
+    await tester.tap(find.text('By status'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('By name'));
+    await tester.pumpAndSettle();
+    expect(top('a.iso'), lessThan(top('b.iso')));
+    final container = ProviderScope.containerOf(tester.element(find.byType(ActiveScreen)));
+    expect(container.read(settingsProvider).activeSort, ActiveSort.name);
+
+    container.read(listFilterProvider.notifier).setSearch('b.iso');
+    await tester.pump();
+    expect(find.text('a.iso'), findsNothing);
+    expect(find.text('1 of 2'), findsOneWidget);
+
+    await tester.tap(find.text('Pause all'));
+    expect(downloads.pausedAll, 1);
+  });
+
+  testWidgets('Completed sorts, and shows one kind of file on a phone', (tester) async {
+    _phone(tester);
+    addTearDown(completedDownloads.clear);
+    CompletedDownload done(String id, String name, FileType type, int day) => CompletedDownload(
+      id: id,
+      name: name,
+      host: 'example.com',
+      fileType: type,
+      totalBytes: 1024,
+      avgSpeedBps: 512,
+      completedAt: DateTime(2026, 12, day),
+    );
+    completedDownloads
+      ..clear()
+      ..addAll([
+        done('1', 'c-movie.mp4', FileType.video, 3),
+        done('2', 'b-backup.zip', FileType.archive, 2),
+        done('3', 'a-setup.exe', FileType.app, 1),
+      ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          downloadsProvider.overrideWith(() => _FakeDownloads(const [])),
+          settingsProvider.overrideWith(_FakeSettings.new),
+        ],
+        child: const MaterialApp(home: Scaffold(body: CompletedScreen())),
+      ),
+    );
+    double top(String name) => tester.getTopLeft(find.text(name)).dy;
+    expect(top('c-movie.mp4'), lessThan(top('a-setup.exe'))); // newest first
+
+    await tester.tap(find.byTooltip('Sort: Newest first'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('By name'));
+    await tester.pumpAndSettle();
+    expect(top('a-setup.exe'), lessThan(top('b-backup.zip')));
+    expect(top('b-backup.zip'), lessThan(top('c-movie.mp4')));
+
+    await tester.tap(find.byTooltip('Show one kind of file'));
+    await tester.pumpAndSettle();
+    expect(find.text('Video'), findsOneWidget);
+    expect(find.text('Images'), findsNothing); // none of those
+    await tester.tap(find.text('Archives'));
+    await tester.pumpAndSettle();
+    expect(find.text('b-backup.zip'), findsOneWidget);
+    expect(find.text('c-movie.mp4'), findsNothing);
+    expect(find.textContaining('1 of 3 files'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Showing Archives'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Every kind'));
+    await tester.pumpAndSettle();
+    expect(find.text('c-movie.mp4'), findsOneWidget);
   });
 }
 

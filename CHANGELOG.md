@@ -11,6 +11,31 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- **Search your downloads.** The search box at the top now works: type part of a
+  name, a site or a link, and the Downloading or Completed list shows only what
+  matches, whatever the case. **Ctrl+F** jumps to it on Windows and Linux, and **Esc**
+  clears it. On a phone, the search button at the top opens it, and back closes it.
+- **Sort either list.** Downloading can go by status (running first, as before),
+  newest or oldest first, name or size; Completed by newest or oldest first, name or
+  size. Shinsoku remembers the order you pick.
+- **Pause all** and **Resume all**, above the Downloading list. Pause all stops
+  everything, including downloads waiting their turn, so none starts in the slot
+  another leaves. Resume all carries on paused downloads and tries failed ones again,
+  except those whose link expired, which need a new link instead.
+- **Show one kind of file.** The Library in the sidebar lists the kinds of file you've
+  downloaded, with how many of each, and picking one shows only those under Completed.
+  On a phone, the filter button on Completed does the same.
+
+### Fixed
+
+- The sidebar's Library and Storage showed made-up numbers. The Library now counts
+  your finished downloads, and Storage shows the free space on the drive downloads go
+  to, in amber when it's running low.
+- The Completed list didn't take in a download that finished while it was open.
+- A download paused at the moment its turn came to start could start anyway.
+
 ## [0.4.1] - 2026-12-14
 
 Version 0.4.0 was tagged but never released, because its Android build failed. Its

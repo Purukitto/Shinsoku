@@ -3,14 +3,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../models/download_item.dart';
 import '../../../models/format.dart';
+import '../../../models/list_query.dart';
 import '../../../platform.dart';
 import '../../../providers/downloads_provider.dart';
+import '../../../providers/list_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../services/file_actions.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/text_styles.dart';
 import '../../widgets/ext_chip.dart';
+import '../../widgets/list_tools.dart';
 import '../../widgets/s_btn.dart';
+import '../../widgets/s_menu.dart';
 import '../../widgets/segmented_control.dart';
 import '../../widgets/pill.dart';
 
@@ -27,9 +31,16 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final data = completedDownloads;
+    final all = ref.watch(completedProvider);
+    final filter = ref.watch(listFilterProvider);
+    final order = ref.watch(settingsProvider.select((s) => s.doneSort));
+    final data = sortDone(all.where(filter.showsDone), order);
     final totalBytes = data.fold(0, (a, d) => a + d.totalBytes);
     final compact = isCompact(context);
+    final narrowed = filter.searching || filter.kind != null;
+    final count = data.length == all.length
+        ? '${all.length} files · ${fmtBytes(totalBytes)} total'
+        : '${data.length} of ${all.length} files · ${fmtBytes(totalBytes)}';
 
     return Padding(
       padding: compact
@@ -39,9 +50,20 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('${data.length} files · ${fmtBytes(totalBytes)} total', style: c.text.monoSm()),
+              Expanded(
+                child: Text(count, style: c.text.monoSm(), overflow: TextOverflow.ellipsis),
+              ),
+              SortButton<DoneSort>(
+                value: order,
+                options: DoneSort.values,
+                label: (o) => o.label,
+                compact: compact,
+                onChanged: ref.read(settingsProvider.notifier).setDoneSort,
+              ),
+              // the sidebar's Library does this on desktop
+              if (compact) KindFilterButton(counts: countKinds(all)),
+              SizedBox(width: compact ? 4 : 10),
               SSegmented<String>(
                 value: _view,
                 onChanged: (v) => setState(() => _view = v),
@@ -54,7 +76,13 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
           ),
           const SizedBox(height: 18),
           // lazy list/grid — only viewport items are built
-          Expanded(child: _view == 'list' ? _buildList(data, compact) : _buildGrid(data, compact)),
+          Expanded(
+            child: data.isEmpty && narrowed
+                ? const SingleChildScrollView(child: NoMatches())
+                : _view == 'list'
+                ? _buildList(data, compact)
+                : _buildGrid(data, compact),
+          ),
         ],
       ),
     );
@@ -197,7 +225,7 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
             .add(url: d.url, connections: ref.read(settingsProvider).maxConnections);
       case _Action.remove:
         ref.read(downloadsProvider.notifier).removeCompleted(d.id);
-        setState(() {});
+        ref.invalidate(completedProvider);
     }
   }
 }
@@ -222,44 +250,19 @@ class _MoreButton extends StatelessWidget {
   }
 
   Future<void> _show(BuildContext context) async {
-    final c = context.colors;
-    final box = context.findRenderObject()! as RenderBox;
-    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final at = box.localToGlobal(Offset(0, box.size.height + 4), ancestor: overlay);
-    PopupMenuItem<_Action> item(_Action a, IconData icon, String label, {Color? color}) =>
-        PopupMenuItem(
-          value: a,
-          height: 36,
-          child: Row(
-            children: [
-              Icon(icon, size: 16, color: color ?? c.mid),
-              const SizedBox(width: 10),
-              Text(label, style: c.text.uiBase(color: color ?? c.hi).copyWith(fontSize: 13)),
-            ],
-          ),
-        );
-    final picked = await showMenu<_Action>(
-      context: context,
-      position: RelativeRect.fromRect(at & box.size, Offset.zero & overlay.size),
-      color: c.bg2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: c.line),
+    final picked = await showSMenu<_Action>(context, [
+      const SMenuItem(_Action.open, 'Open', icon: Icons.open_in_new_rounded),
+      const SMenuItem(_Action.showInFolder, 'Show in folder', icon: Icons.folder_open_rounded),
+      const SMenuItem(_Action.copyLink, 'Copy link', icon: Icons.link_rounded),
+      const SMenuItem(_Action.downloadAgain, 'Download again', icon: Icons.download_rounded),
+      null,
+      SMenuItem(
+        _Action.remove,
+        'Remove from list',
+        icon: Icons.remove_circle_outline_rounded,
+        color: context.colors.danger,
       ),
-      items: [
-        item(_Action.open, Icons.open_in_new_rounded, 'Open'),
-        item(_Action.showInFolder, Icons.folder_open_rounded, 'Show in folder'),
-        item(_Action.copyLink, Icons.link_rounded, 'Copy link'),
-        item(_Action.downloadAgain, Icons.download_rounded, 'Download again'),
-        const PopupMenuDivider(height: 8),
-        item(
-          _Action.remove,
-          Icons.remove_circle_outline_rounded,
-          'Remove from list',
-          color: c.danger,
-        ),
-      ],
-    );
+    ]);
     if (picked != null) onSelected(picked);
   }
 }

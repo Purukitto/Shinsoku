@@ -148,6 +148,14 @@ begin; it stops when they end and carries on the next time. A scheduled download
 **Start now** runs it at once, and **Schedule** on the detail screen schedules one
 already in the list.
 
+The search box (**Ctrl+F** on desktop, the search button on a phone) narrows the list
+to downloads whose name, site or link has every word you type. The button above each
+list sorts it, and Shinsoku keeps the order you pick. **Pause all** stops every
+download, waiting ones included; **Resume all** carries them on and retries failed
+ones, except those whose link expired. The sidebar's **Library** shows one kind of
+finished file at a time (on a phone, the filter button on Completed), and **Storage**
+below it shows the free space on the drive downloads go to.
+
 | Setting | Does |
 | --- | --- |
 | Connections | Segments a new download opens, 1–16 (default 8). The Add dialog starts there and can pick any count up to 16 for one download; downloads caught from the browser use it as is. |

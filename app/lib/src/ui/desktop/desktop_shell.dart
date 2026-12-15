@@ -5,14 +5,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 import '../../models/download_item.dart';
+import '../../models/format.dart';
 import '../../models/links.dart';
+import '../../models/list_query.dart';
 import '../../providers/capture_provider.dart';
 import '../../providers/downloads_provider.dart';
+import '../../providers/list_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/version_provider.dart';
 import '../../services/tray_service.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
+import '../widgets/list_tools.dart';
 import '../widgets/logo.dart';
 import '../widgets/s_btn.dart';
 import '../widgets/segmented_control.dart';
@@ -39,6 +43,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   bool _showClipBanner = false;
   Timer? _clipTimer;
   String? _lastClip;
+  final _searchFocus = FocusNode(debugLabel: 'search');
 
   @override
   void initState() {
@@ -53,6 +58,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   @override
   void dispose() {
     _clipTimer?.cancel();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -73,6 +79,20 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       _view = view;
       _selectedId = null;
     });
+  }
+
+  /// Completed, showing only [kind], or every kind when null.
+  void _openCompleted(FileKind? kind) {
+    ref.read(listFilterProvider.notifier).setKind(kind);
+    _navigate(_DesktopView.completed);
+  }
+
+  /// Ctrl+F: to the search box, from a list (Downloading, unless on one).
+  void _focusSearch() {
+    if (_view == _DesktopView.detail || _view == _DesktopView.settings) {
+      _navigate(_DesktopView.active);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _searchFocus.requestFocus());
   }
 
   void _openDetail(String id) {
@@ -143,18 +163,42 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     final activeCount = ref.watch(
       downloadsProvider.select((l) => l.where((i) => i.status != DownloadStatus.completed).length),
     );
-    final isEmpty = activeCount == 0;
     final selectedName = _selectedId == null
         ? null
         : ref.watch(downloadItemProvider(_selectedId!))?.name;
+    final completed = ref.watch(completedProvider);
+    final kind = ref.watch(listFilterProvider.select((f) => f.kind));
     final title = switch (_view) {
       _DesktopView.active => 'Downloading',
       _DesktopView.empty => 'Downloading',
       _DesktopView.detail => selectedName ?? 'Download',
-      _DesktopView.completed => 'Completed',
+      _DesktopView.completed => kind?.label ?? 'Completed',
       _DesktopView.settings => 'Settings',
     };
+    final search = switch (_view) {
+      _DesktopView.active || _DesktopView.empty => 'Search downloads',
+      _DesktopView.completed => 'Search ${kind?.label.toLowerCase() ?? 'finished'}',
+      _ => null,
+    };
 
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.keyF, control: true): _focusSearch},
+      child: Focus(
+        autofocus: true,
+        child: _scaffold(c, title, search, activeCount, completed, kind),
+      ),
+    );
+  }
+
+  Widget _scaffold(
+    SColors c,
+    String title,
+    String? search,
+    int activeCount,
+    List<CompletedDownload> completed,
+    FileKind? kind,
+  ) {
+    final isEmpty = activeCount == 0;
     return Scaffold(
       backgroundColor: c.bg0,
       body: Column(
@@ -169,8 +213,11 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                 _Sidebar(
                   view: _view,
                   onNavigate: _navigate,
+                  onOpenCompleted: _openCompleted,
                   activeCount: activeCount,
-                  completedCount: completedDownloads.length,
+                  completedCount: completed.length,
+                  kinds: countKinds(completed),
+                  kind: kind,
                 ),
                 Expanded(
                   child: Column(
@@ -178,6 +225,8 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                       // toolbar
                       _Toolbar(
                         title: title,
+                        search: search,
+                        searchFocus: _searchFocus,
                         showClipBanner: _showClipBanner && _view != _DesktopView.settings,
                         onClipBannerTap: () => _showAddModal(fromClipboard: true),
                         onAddUrl: _showAddModal,
@@ -358,14 +407,24 @@ class _Sidebar extends StatelessWidget {
   const _Sidebar({
     required this.view,
     required this.onNavigate,
+    required this.onOpenCompleted,
     required this.activeCount,
     required this.completedCount,
+    required this.kinds,
+    required this.kind,
   });
 
   final _DesktopView view;
   final void Function(_DesktopView) onNavigate;
+  final void Function(FileKind?) onOpenCompleted;
   final int activeCount;
   final int completedCount;
+
+  /// Finished downloads of each kind there is: the Library.
+  final Map<FileKind, int> kinds;
+
+  /// The kind Completed shows, when it shows one.
+  final FileKind? kind;
 
   @override
   Widget build(BuildContext context) {
@@ -396,77 +455,37 @@ class _Sidebar extends StatelessWidget {
             icon: Icons.check_circle_outline_rounded,
             label: 'Completed',
             count: completedCount,
-            active: view == _DesktopView.completed,
-            onTap: () => onNavigate(_DesktopView.completed),
+            active: view == _DesktopView.completed && kind == null,
+            onTap: () => onOpenCompleted(null),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
-            child: Text(
-              'LIBRARY',
-              style: c.text.monoXs().copyWith(fontSize: 10, letterSpacing: 0.14 * 10),
-            ),
-          ),
-          _NavItem(
-            icon: Icons.videocam_outlined,
-            label: 'Video',
-            count: 5,
-            active: false,
-            onTap: () => onNavigate(_DesktopView.completed),
-          ),
-          _NavItem(
-            icon: Icons.download_outlined,
-            label: 'Applications',
-            count: 3,
-            active: false,
-            onTap: () => onNavigate(_DesktopView.completed),
-          ),
-          _NavItem(
-            icon: Icons.folder_zip_outlined,
-            label: 'Archives',
-            count: 4,
-            active: false,
-            onTap: () => onNavigate(_DesktopView.completed),
-          ),
-          _NavItem(
-            icon: Icons.music_note_outlined,
-            label: 'Music & Audio',
-            count: 2,
-            active: false,
-            onTap: () => onNavigate(_DesktopView.completed),
-          ),
-          const Spacer(),
-          // storage widget
-          Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: c.bg0,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.line),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('STORAGE', style: c.text.monoXs().copyWith(fontSize: 10.5)),
-                    Text('248 GB free', style: c.text.monoXs().copyWith(fontSize: 10.5)),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(5),
-                  child: LinearProgressIndicator(
-                    value: 0.62,
-                    minHeight: 5,
-                    backgroundColor: c.bg3,
-                    valueColor: AlwaysStoppedAnimation(c.lineHi),
+          // scrolls rather than overflows a short window
+          Expanded(
+            child: kinds.isEmpty
+                ? const SizedBox.shrink()
+                : SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
+                          child: Text(
+                            'LIBRARY',
+                            style: c.text.monoXs().copyWith(fontSize: 10, letterSpacing: 0.14 * 10),
+                          ),
+                        ),
+                        for (final MapEntry(key: k, value: n) in kinds.entries)
+                          _NavItem(
+                            icon: kindIcon(k),
+                            label: k.label,
+                            count: n,
+                            active: view == _DesktopView.completed && kind == k,
+                            onTap: () => onOpenCompleted(k),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
           ),
+          const _StorageCard(),
           _NavItem(
             icon: Icons.settings_outlined,
             label: 'Settings',
@@ -475,6 +494,60 @@ class _Sidebar extends StatelessWidget {
           ),
           const _VersionFooter(),
         ],
+      ),
+    );
+  }
+}
+
+/// Free space on the drive new downloads go to. Hidden until it is known.
+class _StorageCard extends ConsumerWidget {
+  const _StorageCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final space = ref.watch(diskSpaceProvider).value;
+    if (space == null || space.totalBytes == BigInt.zero) return const SizedBox.shrink();
+    final free = space.freeBytes.toInt();
+    final total = space.totalBytes.toInt();
+    final used = ((total - free) / total).clamp(0.0, 1.0);
+    // under a gigabyte or a twentieth of the drive left
+    final low = free < 1024 * 1024 * 1024 || free < total / 20;
+    return Tooltip(
+      message: '${fmtBytes(free)} free of ${fmtBytes(total)} on the drive downloads go to',
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: c.bg0,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: c.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('STORAGE', style: c.text.monoXs().copyWith(fontSize: 10.5)),
+                Text(
+                  '${fmtBytes(free)} free',
+                  style: c.text.monoXs(color: low ? c.amber : null).copyWith(fontSize: 10.5),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(5),
+              child: LinearProgressIndicator(
+                value: used,
+                minHeight: 5,
+                backgroundColor: c.bg3,
+                valueColor: AlwaysStoppedAnimation(low ? c.amber : c.lineHi),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -609,12 +682,18 @@ class _NavItemState extends State<_NavItem> {
 class _Toolbar extends StatelessWidget {
   const _Toolbar({
     required this.title,
+    required this.search,
+    required this.searchFocus,
     required this.showClipBanner,
     required this.onClipBannerTap,
     required this.onAddUrl,
   });
 
   final String title;
+
+  /// The search box's placeholder; no box on screens without a list.
+  final String? search;
+  final FocusNode searchFocus;
   final bool showClipBanner;
   final VoidCallback onClipBannerTap;
   final VoidCallback onAddUrl;
@@ -658,8 +737,10 @@ class _Toolbar extends StatelessWidget {
             ),
             const SizedBox(width: 12),
           ],
-          const SSearchInput(width: 220),
-          const SizedBox(width: 14),
+          if (search != null) ...[
+            _ToolbarSearch(placeholder: search!, focusNode: searchFocus),
+            const SizedBox(width: 14),
+          ],
           SBtn(
             kind: BtnKind.primary,
             icon: Icons.add_rounded,
@@ -668,6 +749,48 @@ class _Toolbar extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The toolbar's search box, kept in step with the list filter: a search
+/// cleared elsewhere (the no-match note's button) empties it too.
+class _ToolbarSearch extends ConsumerStatefulWidget {
+  const _ToolbarSearch({required this.placeholder, required this.focusNode});
+
+  final String placeholder;
+  final FocusNode focusNode;
+
+  @override
+  ConsumerState<_ToolbarSearch> createState() => _ToolbarSearchState();
+}
+
+class _ToolbarSearchState extends ConsumerState<_ToolbarSearch> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: ref.read(listFilterProvider).search);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(listFilterProvider.select((f) => f.search), (_, next) {
+      if (_ctrl.text != next) _ctrl.text = next;
+    });
+    return SSearchInput(
+      width: 220,
+      controller: _ctrl,
+      focusNode: widget.focusNode,
+      placeholder: widget.placeholder,
+      onChanged: ref.read(listFilterProvider.notifier).setSearch,
     );
   }
 }
