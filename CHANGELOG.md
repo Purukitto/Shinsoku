@@ -11,6 +11,8 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-16
+
 ### Added
 
 - **Updates install themselves.** Shinsoku downloads a new version in the background
@@ -269,7 +271,8 @@ changes ship here.
 - Request headers attached to a download, including forwarded cookies, are stored in
   plain text in the app's data folder.
 
-[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Purukitto/Shinsoku/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Purukitto/Shinsoku/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/Purukitto/Shinsoku/compare/v0.3.0...v0.4.1
 [0.3.0]: https://github.com/Purukitto/Shinsoku/compare/v0.2.1...v0.3.0
