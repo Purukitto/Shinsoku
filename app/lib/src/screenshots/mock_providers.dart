@@ -169,8 +169,12 @@ final List<Override> screenshotOverrides = <Override>[
   // a made-up folder, so no capture shows this machine's own
   downloadDirProvider.overrideWith((ref) async => r'D:\Downloads'),
   destinationProvider.overrideWithValue(
-    ({required dir, required name, mimeType, required folderChosen}) async =>
-        rd.Destination(folder: dir, filename: name, taken: false, freeName: name),
+    ({required dir, required name, mimeType, required folderChosen}) async => rd.Destination(
+      folder: folderChosen ? dir : '$dir\\${_categoryOf(name)}',
+      filename: name,
+      taken: false,
+      freeName: name,
+    ),
   ),
   // the sidebar's storage card, without asking the real drive
   diskSpaceProvider.overrideWith(
@@ -181,3 +185,14 @@ final List<Override> screenshotOverrides = <Override>[
 ];
 
 const _gib = 1024 * 1024 * 1024;
+
+/// The category subfolder the engine would pick, for the common kinds.
+String _categoryOf(String name) => switch (name.split('.').last.toLowerCase()) {
+  'mp4' || 'mkv' || 'webm' || 'ts' => 'Videos',
+  'mp3' || 'flac' || 'm4a' => 'Music',
+  'jpg' || 'png' || 'webp' => 'Images',
+  'pdf' || 'docx' || 'epub' => 'Documents',
+  'exe' || 'msi' || 'iso' || 'apk' => 'Programs',
+  'zip' || '7z' || 'rar' => 'Compressed',
+  _ => 'Other',
+};

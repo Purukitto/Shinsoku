@@ -57,7 +57,7 @@ User-Agent the browser would have used, so links behind a login still work.
       <sub><b>Detail</b> — segment map, speed history and checksum</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="docs/screenshots/add.png" alt="Add download dialog with custom headers and expected checksum" width="100%" /><br/>
+      <img src="docs/screenshots/add.png" alt="Add download dialog: the file's name and folder, custom headers and an expected checksum" width="100%" /><br/>
       <sub><b>Add</b> — URL probe, request headers and expected digest</sub>
     </td>
   </tr>
