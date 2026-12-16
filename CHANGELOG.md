@@ -11,6 +11,17 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- **Updates install themselves.** Shinsoku downloads a new version in the background
+  and checks it against a signature only Shinsoku's releases carry before it keeps it.
+  On Windows and Linux, **Restart to update** at the foot of the sidebar (or in the
+  tray menu) puts it in; downloads running then pause and carry on by themselves in the
+  new version. On Android, **Install** hands it to Android's installer, which asks
+  first. **Settings → Updates** shows where it stands, has **Check now**, says what
+  changed, and can stop new versions downloading by themselves. A copy that can't
+  write to its own folder still links to the release page.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added

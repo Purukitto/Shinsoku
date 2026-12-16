@@ -275,6 +275,25 @@ scope unless added later.
   README's licence section adds a GPLv3 section 7 permission to link with the Play
   Billing Library.
 
+- **Updating itself** — from GitHub releases, signed. The last release job writes
+  `update.json` (the version and each file's SHA-256, from `SHA256SUMS.txt`) and signs
+  it with an Ed25519 key kept in the `UPDATE_SIGNING_KEY` secret. The app keeps the
+  public half (`core/src/update/public_key.txt`, made with `tool/update-key.ps1`) and
+  refuses a list it didn't sign or one naming another version, so an older release
+  can't pass for a newer one; each file is hashed as it downloads (`core/src/update/`).
+  Ed25519 through `ring`, already in the tree through rustls, and openssl in CI, rather
+  than minisign. A build without the key, a folder it can't write to, or a release
+  without `update.json` (made without the secret) links to the release page instead.
+  On desktop the app is a folder of files, some of which Windows won't let be replaced
+  while it runs (loaded DLLs, memory-mapped data), so the running copy doesn't swap
+  itself. It stops its downloads and saves the list once every run has let go
+  (`hold_for_restart`), notes them, starts the new copy where it was unpacked with
+  `--apply-update <folder>`, and quits. That copy shows no window and skips the
+  single-instance check; it copies each file beside its target and renames it over,
+  trying again until the old copy lets go, then starts the installed app, which resumes
+  the downloads. Android hands the APK to the system installer: the foss build declares
+  `REQUEST_INSTALL_PACKAGES`, and Play, which updates its own build, never runs this. A
+  build for F-Droid would need it turned off.
 - **The look** — written down in [design.md](design.md): colour only where it means
   something, flat panels lit by hairlines, lists as tables, the system's own font for
   body text with Space Grotesk headings and JetBrains Mono figures. The tokens are
