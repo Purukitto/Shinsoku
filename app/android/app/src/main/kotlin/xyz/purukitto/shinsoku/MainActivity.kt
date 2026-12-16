@@ -5,12 +5,16 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.textclassifier.TextClassifier
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     // The engine ShinsokuApplication started; it outlives this activity.
@@ -34,6 +38,14 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        // Installing an update opens Android's installer over this window.
+        MethodChannel(messenger, UPDATE).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "abi" -> result.success(Build.SUPPORTED_ABIS.firstOrNull { it in RELEASED_ABIS })
+                "install" -> result.success(install(call.arguments as String))
+                else -> result.notImplemented()
+            }
+        }
         // Links arrive with this activity, and the clipboard can be read only
         // while it has focus.
         links = MethodChannel(messenger, LINKS).apply {
@@ -52,6 +64,7 @@ class MainActivity : FlutterActivity() {
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PERMISSIONS).setMethodCallHandler(null)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATE).setMethodCallHandler(null)
         links?.setMethodCallHandler(null)
         links = null
         super.cleanUpFlutterEngine(flutterEngine)
@@ -105,8 +118,32 @@ class MainActivity : FlutterActivity() {
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
     }
 
+    // Hands a downloaded and checked update to Android's installer, which
+    // asks before it installs. Shinsoku first needs leave to install apps (the
+    // foss build asks for it; Play updates its own build): the first time,
+    // Android's page for that opens instead, and Install is tapped again after.
+    private fun install(path: String): String {
+        if (!packageManager.canRequestPackageInstalls()) {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
+            )
+            return "permission"
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", File(path))
+        startActivity(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        )
+        return "started"
+    }
+
     private companion object {
         const val PERMISSIONS = "shinsoku/permissions"
         const val LINKS = "shinsoku/links"
+        const val UPDATE = "shinsoku/update"
+
+        // the ABIs each release has an APK for (release.yml, --split-per-abi)
+        val RELEASED_ABIS = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
     }
 }

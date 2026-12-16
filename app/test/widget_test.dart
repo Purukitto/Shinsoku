@@ -18,7 +18,6 @@ import 'package:shinsoku/src/services/autostart_service.dart';
 import 'package:shinsoku/src/services/capture_service.dart';
 import 'package:shinsoku/src/services/extension_installer.dart';
 import 'package:shinsoku/src/services/settings_service.dart';
-import 'package:shinsoku/src/services/version_service.dart';
 import 'package:shinsoku/src/ui/desktop/modals/add_modal.dart';
 import 'package:shinsoku/src/ui/desktop/modals/pair_prompt.dart';
 import 'package:shinsoku/src/ui/desktop/screens/active_screen.dart';
@@ -85,6 +84,33 @@ class _FakeDownloads extends DownloadsNotifier {
 
   @override
   rust.LinkWait? linkWait() => wait;
+}
+
+/// Update state fixed in place: no GitHub, no files.
+class _FakeUpdate extends UpdateNotifier {
+  _FakeUpdate(this.initial);
+
+  final UpdateState initial;
+  int checks = 0;
+
+  @override
+  UpdateState build() => initial;
+
+  @override
+  Future<void> check() async => checks++;
+
+  int restarts = 0;
+  int installs = 0;
+  int pages = 0;
+
+  @override
+  Future<void> restartToUpdate() async => restarts++;
+
+  @override
+  Future<void> install() async => installs++;
+
+  @override
+  Future<void> openPage() async => pages++;
 }
 
 /// Settings in memory, never pushed to the engine or written to disk.
@@ -653,10 +679,13 @@ void main() {
         overrides: [
           downloadsProvider.overrideWith(() => _FakeDownloads([])),
           updateProvider.overrideWith(
-            (ref) async => const UpdateInfo(
-              current: '0.1.0',
-              latest: '0.2.0',
-              url: 'https://github.com/Purukitto/Shinsoku/releases/tag/v0.2.0',
+            () => _FakeUpdate(
+              const UpdateState(
+                stage: UpdateStage.available,
+                current: '0.1.0',
+                version: '0.2.0',
+                pageUrl: 'https://github.com/Purukitto/Shinsoku/releases/tag/v0.2.0',
+              ),
             ),
           ),
         ],
@@ -1175,6 +1204,98 @@ void main() {
     expect(find.text('Verified'), findsOneWidget);
     expect(find.text('cdcd…cdcd'), findsOneWidget);
   });
+
+  Future<_FakeUpdate> pumpUpdates(WidgetTester tester, UpdateState state) async {
+    tester.view.physicalSize = const Size(1000, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final update = _FakeUpdate(state);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(_FakeSettings.new),
+          captureProvider.overrideWith(() => _FakeCapture(running: false)),
+          autostartServiceProvider.overrideWithValue(_FakeAutostart()),
+          updateProvider.overrideWith(() => update),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: SettingsScreen())),
+        ),
+      ),
+    );
+    return update;
+  }
+
+  testWidgets('Settings offers a downloaded update first, with what changed', (tester) async {
+    final update = await pumpUpdates(
+      tester,
+      const UpdateState(
+        stage: UpdateStage.ready,
+        current: '0.5.0',
+        version: '0.6.0',
+        canInstall: true,
+        notes: '### Added\n\n- **Updates** go in when Shinsoku restarts.',
+      ),
+    );
+
+    expect(find.text('Version 0.6.0 is ready: it goes in when Shinsoku restarts'), findsOneWidget);
+    expect(find.text('What’s new in 0.6.0'), findsOneWidget);
+    expect(find.text('Updates go in when Shinsoku restarts.'), findsOneWidget);
+    // above the other cards
+    expect(
+      tester.getTopLeft(find.text('Updates')).dy,
+      lessThan(tester.getTopLeft(find.text('Acceleration')).dy),
+    );
+    await tester.tap(find.text('Restart to update'));
+    expect(update.restarts, 1);
+  });
+
+  testWidgets('Settings links to a release this copy can’t install', (tester) async {
+    final update = await pumpUpdates(
+      tester,
+      const UpdateState(
+        stage: UpdateStage.available,
+        current: '0.5.0',
+        version: '0.6.0',
+        pageUrl: 'https://github.com/Purukitto/Shinsoku/releases/tag/v0.6.0',
+      ),
+    );
+
+    expect(find.text('Version 0.6.0 is out; get it from its release page'), findsOneWidget);
+    expect(find.textContaining('can’t update itself'), findsOneWidget);
+    await tester.tap(find.text('Release page'));
+    expect(update.pages, 1);
+  });
+
+  testWidgets('Settings checks again when asked', (tester) async {
+    final update = await pumpUpdates(
+      tester,
+      UpdateState(stage: UpdateStage.upToDate, current: '0.5.0', checkedAt: DateTime.now()),
+    );
+    expect(find.text('Up to date · checked just now'), findsOneWidget);
+    await tester.tap(find.text('Check now'));
+    expect(update.checks, 1);
+  });
+
+  testWidgets('the phone header installs a downloaded update', (tester) async {
+    _phone(tester);
+    final update = _FakeUpdate(
+      const UpdateState(stage: UpdateStage.ready, version: '0.6.0', canInstall: true),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          downloadsProvider.overrideWith(() => _FakeDownloads([])),
+          updateProvider.overrideWith(() => update),
+        ],
+        child: const MaterialApp(home: MobileShell()),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.bySemanticsLabel('Install version 0.6.0'));
+    expect(update.installs, 1);
+  });
 }
 
 Future<void> _pumpCaptureSettings(
@@ -1216,7 +1337,7 @@ Widget _phoneShell(_FakeDownloads downloads, {AppSettings settings = const AppSe
         captureProvider.overrideWith(() => _FakeCapture(running: false)),
         autostartServiceProvider.overrideWithValue(_FakeAutostart()),
         downloadDirProvider.overrideWith((ref) async => '/downloads'),
-        updateProvider.overrideWith((ref) async => null),
+        updateProvider.overrideWith(() => _FakeUpdate(const UpdateState())),
       ],
       child: const MaterialApp(home: MobileShell()),
     );

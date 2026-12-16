@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../../models/format.dart';
 import '../../models/links.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/list_provider.dart';
@@ -159,6 +159,20 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
     ref.listen(listFilterProvider.select((f) => f.search), (_, next) {
       if (_search.text != next) _search.text = next;
     });
+    ref.listen(updateProvider.select((u) => u.justUpdated), (_, just) {
+      if (!just) return;
+      final version = ref.read(updateProvider).newIn;
+      ref.read(updateProvider.notifier).ackJustUpdated();
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text('Shinsoku is now $version'),
+          action: SnackBarAction(
+            label: 'What’s new',
+            onPressed: () => setState(() => _tab = _Tab.settings),
+          ),
+        ),
+      );
+    });
     final clipLink = _clipLink;
     final searching = _searching && _tab != _Tab.settings;
 
@@ -309,23 +323,41 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// The phone's counterpart of the sidebar's "Update available" line: nothing until a
-/// newer GitHub release is found, then a chip that opens the release page. Its own
-/// ConsumerWidget so the check doesn't rebuild the header.
+/// The phone's counterpart of the sidebar's update line: nothing until a newer
+/// release is found, then a chip that fetches it, shows how far it has got,
+/// and opens Android's installer once it's here. Its own ConsumerWidget so
+/// updating doesn't rebuild the header.
 class _UpdateChip extends ConsumerWidget {
   const _UpdateChip();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final update = ref.watch(updateProvider).value;
-    if (update == null) return const SizedBox.shrink();
+    final u = ref.watch(updateProvider);
+    final update = ref.read(updateProvider.notifier);
+    final v = u.version;
+    if (v == null) return const SizedBox.shrink();
+    final (label, trailing, semantics, onTap) = switch (u.stage) {
+      UpdateStage.ready => ('Install', 'v$v', 'Install version $v', update.install),
+      UpdateStage.downloading => (
+        'Update',
+        u.progress == null ? 'v$v' : fmtPctWhole(u.progress!),
+        'Downloading version $v',
+        null,
+      ),
+      _ => (
+        'Update',
+        'v$v',
+        'Update available, version $v',
+        u.canInstall ? update.download : update.openPage,
+      ),
+    };
     return Semantics(
-      button: true,
-      label: 'Update available, version ${update.latest}',
+      button: onTap != null,
+      label: semantics,
       excludeSemantics: true,
       child: GestureDetector(
-        onTap: () => launchUrl(Uri.parse(update.url), mode: LaunchMode.externalApplication),
+        onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
@@ -336,12 +368,18 @@ class _UpdateChip extends ConsumerWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.arrow_circle_up_rounded, size: 16, color: c.accent),
+              Icon(
+                u.stage == UpdateStage.ready
+                    ? Icons.install_mobile_rounded
+                    : Icons.arrow_circle_up_rounded,
+                size: 16,
+                color: c.accent,
+              ),
               const SizedBox(width: 7),
               // gives way first on a narrow screen or with large text
               Flexible(
                 child: Text(
-                  'Update',
+                  label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: c.text.uiSm().copyWith(fontWeight: FontWeight.w500),
@@ -350,7 +388,7 @@ class _UpdateChip extends ConsumerWidget {
               const SizedBox(width: 7),
               Flexible(
                 child: Text(
-                  'v${update.latest}',
+                  trailing,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: c.text.monoSm(color: c.accent),

@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show AnyhowException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -13,6 +16,7 @@ import 'src/rust/frb_generated.dart';
 import 'src/services/autostart_service.dart';
 import 'src/services/settings_service.dart';
 import 'src/services/tray_service.dart';
+import 'src/services/version_service.dart';
 import 'src/theme/app_theme.dart';
 import 'src/theme/colors.dart';
 import 'src/ui/desktop/desktop_shell.dart';
@@ -21,6 +25,8 @@ import 'src/ui/mobile/mobile_shell.dart';
 void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
+  // a new build starting itself in place of the installed one: no window
+  if (args.contains(VersionService.applyFlag)) return _applyUpdate(args);
 
   // Persist the download list/history beside the app's other support files so
   // the queue and completed history survive restarts.
@@ -39,6 +45,33 @@ void main(List<String> args) async {
       child: const ShinsokuApp(),
     ),
   );
+}
+
+/// Run by the new build, from where it was unpacked, once the old copy has
+/// been asked to quit: its files go in place of the installed ones (waiting
+/// for the old copy to let go of them), then the installed app starts again,
+/// updated, or as it was with why it couldn't be.
+Future<void> _applyUpdate(List<String> args) async {
+  final at = args.indexOf(VersionService.applyFlag);
+  final to = at + 1 < args.length ? args[at + 1] : '';
+  final from = File(Platform.resolvedExecutable).parent.path;
+  var flag = VersionService.updatedFlag;
+  try {
+    if (to.isEmpty) throw StateError('No folder to update');
+    await rust.applyUpdate(from: from, to: to);
+  } catch (e) {
+    flag = VersionService.failedFlag;
+    await VersionService.saveFailure(e is AnyhowException ? e.message : '$e');
+  }
+  if (to.isNotEmpty) {
+    await Process.start(
+      '$to${Platform.pathSeparator}${VersionService.exeName}',
+      [flag],
+      mode: ProcessStartMode.detached,
+      workingDirectory: to,
+    );
+  }
+  exit(0);
 }
 
 Future<void> _initWindow(List<String> args, AppSettings settings) async {

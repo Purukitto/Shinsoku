@@ -21,13 +21,20 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   const bool autostart =
       std::find(command_line_arguments.begin(), command_line_arguments.end(),
                 "--autostart") != command_line_arguments.end();
+  // A new build putting itself in place of the installed one (see
+  // version_service.dart): it runs while that copy is still quitting, shows
+  // no window, and must not take the place of the copy it starts after.
+  const bool applying =
+      std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                "--apply-update") != command_line_arguments.end();
 
   // One copy per user session: two would run two engines over the same
   // download files. Opening the app again brings the running copy forward;
   // a startup launch while it already runs just exits.
   HANDLE single_instance =
-      ::CreateMutexW(nullptr, FALSE, L"Local\\xyz.purukitto.shinsoku");
-  if (::GetLastError() == ERROR_ALREADY_EXISTS) {
+      applying ? nullptr
+               : ::CreateMutexW(nullptr, FALSE, L"Local\\xyz.purukitto.shinsoku");
+  if (!applying && ::GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND running = FlutterWindow::FindRunning();
     if (running && !autostart) {
       DWORD pid = 0;
@@ -47,7 +54,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project, autostart);
+  FlutterWindow window(project, autostart || applying);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"shinsoku", origin, size)) {
@@ -62,6 +69,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
 
   ::CoUninitialize();
-  ::CloseHandle(single_instance);
+  if (single_instance) ::CloseHandle(single_instance);
   return EXIT_SUCCESS;
 }

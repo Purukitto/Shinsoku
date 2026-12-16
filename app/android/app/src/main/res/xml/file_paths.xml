@@ -2,4 +2,6 @@
 <paths>
     <!-- downloads are saved in the shared storage, under Download -->
     <external-path name="storage" path="." />
+    <!-- a downloaded update, handed to Android's installer (version_service.dart) -->
+    <files-path name="updates" path="updates/" />
 </paths>

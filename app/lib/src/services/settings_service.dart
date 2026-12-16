@@ -33,6 +33,7 @@ class AppSettings {
     this.accent = 'volt',
     this.activeSort = ActiveSort.status,
     this.doneSort = DoneSort.newest,
+    this.autoUpdate = true,
   });
 
   final int maxConnections; // segments per download
@@ -71,6 +72,9 @@ class AppSettings {
   /// Order of the Completed list.
   final DoneSort doneSort;
 
+  /// Fetch a newer version in the background, ready for the next restart.
+  final bool autoUpdate;
+
   OffPeakHours get offPeakHours =>
       OffPeakHours(startMin: offPeakStartMin, endMin: offPeakEndMin, days: offPeakDays);
 
@@ -93,6 +97,7 @@ class AppSettings {
     String? accent,
     ActiveSort? activeSort,
     DoneSort? doneSort,
+    bool? autoUpdate,
   }) => AppSettings(
     maxConnections: maxConnections ?? this.maxConnections,
     maxSimultaneous: maxSimultaneous ?? this.maxSimultaneous,
@@ -112,6 +117,7 @@ class AppSettings {
     accent: accent ?? this.accent,
     activeSort: activeSort ?? this.activeSort,
     doneSort: doneSort ?? this.doneSort,
+    autoUpdate: autoUpdate ?? this.autoUpdate,
   );
 
   Map<String, dynamic> toJson() => {
@@ -134,6 +140,7 @@ class AppSettings {
     'accent': accent,
     'activeSort': activeSort.name,
     'doneSort': doneSort.name,
+    'autoUpdate': autoUpdate,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> m) {
@@ -157,6 +164,7 @@ class AppSettings {
       accent: m['accent'] as String? ?? d.accent,
       activeSort: ActiveSort.values.asNameMap()[m['activeSort']] ?? d.activeSort,
       doneSort: DoneSort.values.asNameMap()[m['doneSort']] ?? d.doneSort,
+      autoUpdate: m['autoUpdate'] as bool? ?? d.autoUpdate,
     );
   }
 }
