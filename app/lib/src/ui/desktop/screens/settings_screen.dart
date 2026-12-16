@@ -238,32 +238,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget _card({required IconData icon, required String title, required List<Widget> children}) {
     final c = context.colors;
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
+      margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
         color: c.bg1,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: c.line),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 22),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 18),
+            padding: const EdgeInsets.only(top: 16, bottom: 14),
             child: Row(
               children: [
-                Icon(icon, size: 17, color: c.accent),
+                Icon(icon, size: 16, color: c.mid),
                 const SizedBox(width: 10),
-                Text(
-                  title.toUpperCase(),
-                  style: c.text
-                      .uiBase(color: c.mid)
-                      .copyWith(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.04 * 13,
-                      ),
-                ),
+                Text(title, style: c.text.head(size: 15)),
               ],
             ),
           ),
@@ -287,14 +278,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         Text(title, style: c.text.uiMd().copyWith(fontWeight: FontWeight.w500, fontSize: 14)),
         if (desc != null) ...[
           const SizedBox(height: 3),
-          Text(desc, style: descStyle ?? c.text.uiBase(color: c.low).copyWith(fontSize: 12.5)),
+          Text(desc, style: descStyle ?? c.text.uiBase(color: c.mid).copyWith(fontSize: 12.5)),
         ],
       ],
     );
     // On a phone a toggle stays beside its title; wider controls go below it.
     final compact = isCompact(context);
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 18),
+      padding: const EdgeInsets.symmetric(vertical: 16),
       decoration: last
           ? null
           : BoxDecoration(
@@ -467,17 +458,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       width: double.infinity,
       decoration: BoxDecoration(
         color: c.bg0,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: c.line),
       ),
       padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'EXTENSION',
-            style: c.text.monoXs(color: c.low).copyWith(fontSize: 10, letterSpacing: 0.08 * 10),
-          ),
+          Text('Extension', style: c.text.fieldLabel()),
           const SizedBox(height: 10),
           if (browsers.isEmpty)
             Row(
@@ -567,17 +555,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       width: double.infinity,
       decoration: BoxDecoration(
         color: c.bg0,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: c.line),
       ),
       padding: const EdgeInsets.fromLTRB(12, 11, 8, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'BROWSERS LET IN',
-            style: c.text.monoXs(color: c.low).copyWith(fontSize: 10, letterSpacing: 0.08 * 10),
-          ),
+          Text('Browsers let in', style: c.text.fieldLabel()),
           const SizedBox(height: 4),
           for (final p in cap.paired.reversed)
             Padding(
@@ -729,19 +714,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return Container(
       decoration: BoxDecoration(
         color: c.bg0,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: c.line),
       ),
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
       child: Row(
         children: [
-          SizedBox(
-            width: 72,
-            child: Text(
-              label.toUpperCase(),
-              style: c.text.monoXs(color: c.low).copyWith(fontSize: 10, letterSpacing: 0.08 * 10),
-            ),
-          ),
+          SizedBox(width: 72, child: Text(label, style: c.text.fieldLabel())),
           Expanded(
             child: Text(
               value,
@@ -757,7 +736,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Widget _scheduleTimeline(AppSettings s, SettingsNotifier set) {
     final c = context.colors;
-    final label = 'OFF-PEAK ${fmtClock(s.offPeakStartMin)}–${fmtClock(s.offPeakEndMin)}';
+    final label = 'Off-peak ${fmtClock(s.offPeakStartMin)}–${fmtClock(s.offPeakEndMin)}';
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: Column(
@@ -766,7 +745,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             children: [
               Expanded(
                 child: _TimeStepper(
-                  label: 'FROM',
+                  label: 'From',
                   minutes: s.offPeakStartMin,
                   onChanged: (m) => set.setOffPeakWindow(m, s.offPeakEndMin),
                 ),
@@ -774,7 +753,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               const SizedBox(width: 12),
               Expanded(
                 child: _TimeStepper(
-                  label: 'TO',
+                  label: 'To',
                   minutes: s.offPeakEndMin,
                   onChanged: (m) => set.setOffPeakWindow(s.offPeakStartMin, m),
                 ),
@@ -786,7 +765,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             height: 52,
             decoration: BoxDecoration(
               color: c.bg0,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(8),
               border: Border.all(color: c.line),
             ),
             clipBehavior: Clip.hardEdge,
@@ -802,7 +781,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 Positioned(
                   left: 10,
                   top: 8,
-                  child: Text(label, style: c.text.monoXs(color: c.accent).copyWith(fontSize: 10)),
+                  child: Text(label, style: c.text.uiSm(color: c.accent).copyWith(fontSize: 11)),
                 ),
               ],
             ),
@@ -812,7 +791,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               for (final t in ['00:00', '06:00', '12:00', '18:00', '24:00'])
-                Text(t, style: c.text.monoXs().copyWith(fontSize: 10)),
+                Text(t, style: c.text.monoSm(color: c.low).copyWith(fontSize: 10)),
             ],
           ),
         ],
@@ -826,7 +805,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final c = context.colors;
     Widget band(int mins) => Expanded(
       flex: mins,
-      child: Container(decoration: BoxDecoration(gradient: c.accentSoftGradient)),
+      child: ColoredBox(color: c.accent.withValues(alpha: 0.16)),
     );
     Widget gap(int mins) => Expanded(flex: mins, child: const SizedBox());
     final out = <Widget>[];
@@ -869,7 +848,7 @@ class _TimeStepper extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: c.bg0,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: c.line),
       ),
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
@@ -879,12 +858,7 @@ class _TimeStepper extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  label,
-                  style: c.text
-                      .monoXs(color: c.low)
-                      .copyWith(fontSize: 10, letterSpacing: 0.08 * 10),
-                ),
+                Text(label, style: c.text.fieldLabel().copyWith(fontSize: 11)),
                 const SizedBox(height: 2),
                 Text(
                   fmtClock(minutes),
@@ -946,10 +920,9 @@ class _DayPicker extends StatelessWidget {
           height: 28,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            gradient: on ? c.accentSoftGradient : null,
-            color: on ? null : c.bg0,
+            color: on ? c.accentWash : c.bg0,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: on ? c.accent.withValues(alpha: 0.25) : c.line),
+            border: Border.all(color: on ? c.accent.withValues(alpha: 0.35) : c.line),
           ),
           child: Text(
             _names[i][0],

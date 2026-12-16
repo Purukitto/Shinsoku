@@ -6,8 +6,8 @@ import '../../../models/download_item.dart';
 import '../../../models/format.dart';
 import '../../../models/off_peak.dart';
 import '../../../platform.dart';
+import '../../../providers/downloads_provider.dart';
 import '../../../providers/settings_provider.dart';
-import '../../../rust/api.dart' as rust;
 import '../../../rust/engine/download.dart' as rd;
 import '../../../theme/colors.dart';
 import '../../../theme/text_styles.dart';
@@ -154,8 +154,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
             const SizedBox(width: 6),
             Text('Advanced', style: c.text.uiBase(color: c.mid).copyWith(fontSize: 13)),
             const Spacer(),
-            if (!_advanced && _hasAdvanced)
-              Text('configured', style: c.text.monoXs(color: c.accent).copyWith(fontSize: 10.5)),
+            if (!_advanced && _hasAdvanced) Text('Set', style: c.text.uiSm(color: c.accent)),
           ],
         ),
       ),
@@ -169,10 +168,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'REQUEST HEADERS',
-            style: c.text.monoXs().copyWith(letterSpacing: 0.1 * 10.5, fontSize: 10.5),
-          ),
+          Text('Request headers', style: c.text.fieldLabel()),
           const SizedBox(height: 4),
           Text(
             'Sent with every request — e.g. Cookie, Referer, Authorization.',
@@ -192,10 +188,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
             ),
           ),
           const SizedBox(height: 18),
-          Text(
-            'EXPECTED CHECKSUM',
-            style: c.text.monoXs().copyWith(letterSpacing: 0.1 * 10.5, fontSize: 10.5),
-          ),
+          Text('Expected checksum', style: c.text.fieldLabel()),
           const SizedBox(height: 8),
           _miniField(_checksumCtrl, 'SHA-256 or MD5 hex — verified after download'),
         ],
@@ -234,8 +227,8 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
       height: 40,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: c.bg0,
-        borderRadius: BorderRadius.circular(10),
+        color: c.input,
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: c.line),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -316,7 +309,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
       _error = null;
     });
     try {
-      final res = await rust.probeUrl(url: url);
+      final res = await ref.read(probeProvider)(url);
       if (!mounted || _ctrl.text.trim() != url) return;
       setState(() {
         _probe = res;
@@ -347,15 +340,11 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
       child: Container(
         width: 560,
         decoration: BoxDecoration(
-          color: c.bg2,
-          borderRadius: BorderRadius.circular(20),
+          color: c.bg1,
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(color: c.lineHi),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.6),
-              blurRadius: 80,
-              offset: const Offset(0, 30),
-            ),
+          boxShadow: const [
+            BoxShadow(color: Color(0x80000000), blurRadius: 40, offset: Offset(0, 16)),
           ],
         ),
         child: Column(
@@ -385,8 +374,8 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                         margin: const EdgeInsets.only(bottom: 14),
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                         decoration: BoxDecoration(
-                          gradient: c.accentSoftGradient,
-                          borderRadius: BorderRadius.circular(10),
+                          color: c.accentWash,
+                          borderRadius: BorderRadius.circular(8),
                           border: Border.all(color: c.accent.withValues(alpha: 0.22)),
                         ),
                         child: Row(
@@ -403,16 +392,13 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                         ),
                       ),
                     ],
-                    Text(
-                      'SOURCE URL',
-                      style: c.text.monoXs().copyWith(letterSpacing: 0.1 * 10.5, fontSize: 10.5),
-                    ),
+                    Text('Link', style: c.text.fieldLabel()),
                     const SizedBox(height: 8),
                     Container(
                       height: 44,
                       decoration: BoxDecoration(
-                        color: c.bg0,
-                        borderRadius: BorderRadius.circular(10),
+                        color: c.input,
+                        borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: c.line),
                       ),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -489,7 +475,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                                   children: const [
                                     Icon(Icons.playlist_play_rounded, size: 12),
                                     SizedBox(width: 5),
-                                    Text('STREAM'),
+                                    Text('Stream'),
                                   ],
                                 ),
                               )
@@ -501,7 +487,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                                   children: const [
                                     Icon(Icons.check_rounded, size: 11),
                                     SizedBox(width: 5),
-                                    Text('RESUMABLE'),
+                                    Text('Resumable'),
                                   ],
                                 ),
                               ),

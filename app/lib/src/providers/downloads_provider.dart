@@ -5,13 +5,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show AnyhowException;
 import 'package:path_provider/path_provider.dart';
 import '../models/download_item.dart';
+import '../models/list_query.dart';
 import '../rust/api.dart' as rust;
 import '../rust/engine/download.dart' as rd;
+import 'list_provider.dart';
 import 'settings_provider.dart';
 
 /// Single engine instance. Requires `RustLib.init()` (see main). Overridden in
 /// `main()` with the persistent store path; this fallback runs in-memory.
 final engineProvider = Provider<rust.ShinsokuEngine>((ref) => rust.createEngine(dbPath: ''));
+
+/// Reads a link's name and size for the Add dialog; swapped out by the
+/// screenshot harness and tests.
+final probeProvider = Provider<Future<rd.ProbeResult> Function(String url)>(
+  (ref) =>
+      (url) => rust.probeUrl(url: url),
+);
 
 /// Android side of storage (see `MainActivity.kt`).
 const _storage = MethodChannel('shinsoku/storage');
@@ -51,8 +60,25 @@ final defaultDownloadDirProvider = FutureProvider<String>((ref) async {
 });
 
 /// Completed downloads, newest first. Repopulated on launch from the engine's
-/// persisted store (see `_refresh`), so history survives restarts.
+/// persisted store (see `_refresh`), so history survives restarts. Screens read
+/// it through [completedProvider], which rebuilds when it changes.
 final List<CompletedDownload> completedDownloads = [];
+
+/// [completedDownloads] as it stands; rebuilds when a download finishes or a
+/// finished one leaves the list. The list changes before the state that
+/// signals it, so a rebuild always sees the change.
+final completedProvider = Provider<List<CompletedDownload>>((ref) {
+  ref.watch(
+    downloadsProvider.select(
+      (l) => l
+          .where((i) => i.status == DownloadStatus.completed)
+          // a checksum arrives after the file is done
+          .map((i) => '${i.id}:${i.checksum != null}')
+          .join(' '),
+    ),
+  );
+  return List.unmodifiable(completedDownloads);
+});
 
 // ── mapping: Rust types → Dart view model ─────────────────────────────────────
 
@@ -167,7 +193,11 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     final total = p.totalBytes.toInt();
     final speed = p.speedBps.toInt();
     // status flip or size becoming known ⇒ refetch full item (name/type/segments)
-    final structural = newStatus != cur.status || (cur.totalBytes == 0 && total > 0);
+    final structural =
+        newStatus != cur.status ||
+        (cur.totalBytes == 0 && total > 0) ||
+        // the engine says so again once it has hashed a finished file
+        (newStatus == DownloadStatus.completed && cur.checksum == null);
 
     final next = [...state];
     next[idx] = cur.copyWith(
@@ -177,31 +207,38 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       peakBps: speed > cur.peakBps ? speed : cur.peakBps,
       status: newStatus,
     );
-    state = next;
-
+    // into the history first, so what watches the state finds it there
     if (newStatus == DownloadStatus.completed) _recordComplete(next[idx]);
+    state = next;
     if (structural) _scheduleRefresh();
   }
 
   void _recordComplete(DownloadItem it) {
+    final done = it.completedAt ?? DateTime.now();
+    final ms = done.difference(it.addedAt).inMilliseconds;
+    // the peak isn't stored, so it reads 0 after a restart
+    final record = CompletedDownload(
+      id: it.id,
+      url: it.url,
+      name: it.name,
+      path: it.path,
+      host: it.host,
+      fileType: it.fileType,
+      totalBytes: it.totalBytes,
+      avgSpeedBps: ms > 0 ? it.totalBytes * 1000 ~/ ms : it.peakBps,
+      completedAt: done,
+      checksum: it.checksum,
+      checksumAlgo: it.checksumAlgo,
+      checksumVerified: it.checksumVerified,
+    );
     if (_recordedComplete.add(it.id)) {
-      final done = it.completedAt ?? DateTime.now();
-      final ms = done.difference(it.addedAt).inMilliseconds;
-      // the peak isn't stored, so it reads 0 after a restart
-      completedDownloads.insert(
-        0,
-        CompletedDownload(
-          id: it.id,
-          url: it.url,
-          name: it.name,
-          path: it.path,
-          host: it.host,
-          fileType: it.fileType,
-          totalBytes: it.totalBytes,
-          avgSpeedBps: ms > 0 ? it.totalBytes * 1000 ~/ ms : it.peakBps,
-          completedAt: done,
-        ),
-      );
+      completedDownloads.insert(0, record);
+      return;
+    }
+    // the checksum comes in after the file is done
+    final i = completedDownloads.indexWhere((d) => d.id == it.id);
+    if (i >= 0 && completedDownloads[i].checksum == null && it.checksum != null) {
+      completedDownloads[i] = record;
     }
   }
 
@@ -262,13 +299,32 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     state = state.where((i) => i.id != id).toList();
   }
 
+  /// Stops every download that is running or waiting to run.
+  void pauseAll() {
+    rust.pauseAll(engine: ref.read(engineProvider));
+    state = [
+      for (final i in state)
+        i.status == DownloadStatus.downloading || i.status == DownloadStatus.queued
+            ? i.copyWith(status: DownloadStatus.paused, speedBps: 0)
+            : i,
+    ];
+  }
+
+  /// Carries on every paused download, and every failed one except those whose
+  /// link expired; they start as slots free up.
+  void resumeAll() {
+    rust.resumeAll(engine: ref.read(engineProvider));
+    _refresh();
+  }
+
   /// Drops a finished download from the list and the engine's history; the
   /// file stays where it is.
   void removeCompleted(String id) {
     if (id.isEmpty) return;
-    remove(id);
+    // out of the history first, so what watches the state finds it gone
     completedDownloads.removeWhere((d) => d.id == id);
     _recordedComplete.remove(id);
+    remove(id);
   }
 
   /// Run [id] only during off-peak hours, or (`on == false`) as soon as a slot
@@ -349,14 +405,6 @@ final globalSpeedHistoryProvider = NotifierProvider<GlobalSpeedNotifier, List<in
   GlobalSpeedNotifier.new,
 );
 
-int _statusOrder(DownloadStatus s) => switch (s) {
-  DownloadStatus.downloading => 0,
-  DownloadStatus.paused => 1,
-  DownloadStatus.error => 1,
-  DownloadStatus.queued => 2,
-  DownloadStatus.completed => 3,
-};
-
 /// Single download by id; rows watch via `select`.
 final downloadItemProvider = Provider.autoDispose.family<DownloadItem?, String>((ref, id) {
   return ref.watch(
@@ -369,17 +417,72 @@ final downloadItemProvider = Provider.autoDispose.family<DownloadItem?, String>(
   );
 });
 
-/// Ordered ids of non-completed downloads as one value-equal string, so the list
-/// only rebuilds on structural changes, not every tick.
+/// Ids of the unfinished downloads the search shows, in the chosen order, as
+/// one value-equal string, so the list only rebuilds on structural changes,
+/// not every tick.
+/// How many unfinished downloads are in each state, and how fast they go in
+/// all; the page header, the sidebar and the status bar read it.
+typedef ActiveStats = ({Map<ActiveState, int> states, int total, int speedBps});
+
+final activeStatsProvider = Provider.autoDispose<ActiveStats>((ref) {
+  final list = ref.watch(downloadsProvider);
+  final states = countStates(list);
+  return (
+    states: states,
+    total: states.values.fold(0, (a, n) => a + n),
+    speedBps: list
+        .where((i) => i.status == DownloadStatus.downloading)
+        .fold(0, (a, i) => a + i.speedBps),
+  );
+});
+
 final visibleDownloadIdsProvider = Provider.autoDispose<List<String>>((ref) {
+  final filter = ref.watch(listFilterProvider);
+  final order = ref.watch(settingsProvider.select((s) => s.activeSort));
   final csv = ref.watch(
     downloadsProvider.select((list) {
-      final v = list.where((i) => i.status != DownloadStatus.completed).toList()
-        ..sort((a, b) => _statusOrder(a.status).compareTo(_statusOrder(b.status)));
-      return v.map((i) => i.id).join(' ');
+      final shown = list.where(
+        (i) => i.status != DownloadStatus.completed && filter.showsActive(i),
+      );
+      return sortActive(shown, order).map((i) => i.id).join(' ');
     }),
   );
   return csv.isEmpty ? const <String>[] : csv.split(' ');
+});
+
+/// What Pause all and Resume all would act on, so each can be turned off when
+/// there is nothing for it.
+typedef BulkState = ({bool canPause, bool canResume});
+
+final bulkStateProvider = Provider.autoDispose<BulkState>(
+  (ref) => ref.watch(
+    downloadsProvider.select(
+      (list) => (
+        canPause: list.any(
+          (i) => i.status == DownloadStatus.downloading || i.status == DownloadStatus.queued,
+        ),
+        canResume: list.any(
+          (i) =>
+              i.status == DownloadStatus.paused ||
+              (i.status == DownloadStatus.error && !i.linkExpired),
+        ),
+      ),
+    ),
+  ),
+);
+
+/// Space on the drive new downloads go to, looked at again every half minute;
+/// null when the system can't say.
+final diskSpaceProvider = StreamProvider.autoDispose<rust.DiskSpace?>((ref) async* {
+  final dir = await ref.watch(downloadDirProvider.future);
+  while (true) {
+    try {
+      yield await rust.diskSpace(path: dir);
+    } catch (_) {
+      yield null;
+    }
+    await Future<void>.delayed(const Duration(seconds: 30));
+  }
 });
 
 /// Live full item for detail; polls while open, auto-disposes.

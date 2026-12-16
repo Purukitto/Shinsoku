@@ -4,15 +4,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
-import '../../models/download_item.dart';
+import '../../models/format.dart';
 import '../../models/links.dart';
+import '../../models/list_query.dart';
+import '../../models/off_peak.dart';
 import '../../providers/capture_provider.dart';
 import '../../providers/downloads_provider.dart';
+import '../../providers/list_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/version_provider.dart';
 import '../../services/tray_service.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
+import '../widgets/list_tools.dart';
 import '../widgets/logo.dart';
 import '../widgets/s_btn.dart';
 import '../widgets/segmented_control.dart';
@@ -24,7 +28,11 @@ import 'screens/empty_screen.dart';
 import 'modals/add_modal.dart';
 import 'modals/pair_prompt.dart';
 
-enum _DesktopView { active, detail, completed, settings, empty }
+enum _DesktopView { active, completed, settings }
+
+/// Width of the sidebar, and of the right-hand pane that shows one download.
+const _sidebarW = 232.0;
+const _paneW = 320.0;
 
 class DesktopShell extends ConsumerStatefulWidget {
   const DesktopShell({super.key});
@@ -35,10 +43,13 @@ class DesktopShell extends ConsumerStatefulWidget {
 
 class _DesktopShellState extends ConsumerState<DesktopShell> {
   _DesktopView _view = _DesktopView.active;
+
+  /// The download the right-hand pane shows; null closes the pane.
   String? _selectedId;
   bool _showClipBanner = false;
   Timer? _clipTimer;
   String? _lastClip;
+  final _searchFocus = FocusNode(debugLabel: 'search');
 
   @override
   void initState() {
@@ -53,6 +64,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   @override
   void dispose() {
     _clipTimer?.cancel();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -68,25 +80,38 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     if (mounted) setState(() => _showClipBanner = isLink(t));
   }
 
-  void _navigate(_DesktopView view) {
-    setState(() {
-      _view = view;
-      _selectedId = null;
-    });
+  void _navigate(_DesktopView view) => setState(() => _view = view);
+
+  /// Downloading, showing only [state], or every state when null.
+  void _openActive(ActiveState? state) {
+    ref.read(listFilterProvider.notifier).setState(state);
+    _navigate(_DesktopView.active);
   }
 
-  void _openDetail(String id) {
-    setState(() {
-      _selectedId = id;
-      _view = _DesktopView.detail;
-    });
+  /// Completed, showing only [kind], or every kind when null.
+  void _openCompleted(FileKind? kind) {
+    ref.read(listFilterProvider.notifier).setKind(kind);
+    _navigate(_DesktopView.completed);
   }
+
+  /// Ctrl+F: to the search box, from a list (Downloading, unless on one).
+  void _focusSearch() {
+    if (_view == _DesktopView.settings) _navigate(_DesktopView.active);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _searchFocus.requestFocus());
+  }
+
+  /// Typing a search from Settings shows Downloading, which it searches.
+  void _onSearchTyped() {
+    if (_view == _DesktopView.settings) _navigate(_DesktopView.active);
+  }
+
+  void _select(String id) => setState(() => _selectedId = id);
 
   void _showAddModal({bool fromClipboard = false}) {
     setState(() => _showClipBanner = false);
     showDialog(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.66),
+      barrierColor: Colors.black.withValues(alpha: 0.6),
       builder: (_) => AddDownloadModal(
         fromClipboard: fromClipboard,
         onStart:
@@ -125,7 +150,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      barrierColor: Colors.black.withValues(alpha: 0.66),
+      barrierColor: Colors.black.withValues(alpha: 0.6),
       builder: (_) => PairPrompt(browser: browser, code: code),
     );
   }
@@ -138,110 +163,178 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     final c = context.colors;
     // Watch only the derived count (not the whole list) so the shell doesn't
     // rebuild every tick — that's what keeps the per-row provider scoping
-    // effective. The selected item's name is watched only while a detail view is
-    // open, and it rarely changes.
-    final activeCount = ref.watch(
-      downloadsProvider.select((l) => l.where((i) => i.status != DownloadStatus.completed).length),
-    );
-    final isEmpty = activeCount == 0;
-    final selectedName = _selectedId == null
-        ? null
-        : ref.watch(downloadItemProvider(_selectedId!))?.name;
-    final title = switch (_view) {
-      _DesktopView.active => 'Downloading',
-      _DesktopView.empty => 'Downloading',
-      _DesktopView.detail => selectedName ?? 'Download',
-      _DesktopView.completed => 'Completed',
-      _DesktopView.settings => 'Settings',
+    // effective.
+    final activeCount = ref.watch(activeStatsProvider.select((s) => s.total));
+    final filter = ref.watch(listFilterProvider);
+    final paneOpen =
+        _view == _DesktopView.active &&
+        _selectedId != null &&
+        ref.watch(downloadItemProvider(_selectedId!).select((it) => it != null));
+    final search = switch (_view) {
+      _DesktopView.completed => 'Search ${filter.kind?.label.toLowerCase() ?? 'finished'}',
+      _ => 'Search downloads',
     };
 
-    return Scaffold(
-      backgroundColor: c.bg0,
-      body: Column(
+    final content = switch (_view) {
+      _DesktopView.active =>
+        activeCount == 0 && !filter.searching && filter.state == null
+            ? SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: EmptyScreen(onAdd: _showAddModal),
+              )
+            : ActiveScreen(onOpenDetail: _select, selectedId: paneOpen ? _selectedId : null),
+      _DesktopView.completed => const CompletedScreen(),
+      _DesktopView.settings => const Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // custom title bar
-          _TitleBar(),
-          // content area: sidebar + main
+          PageHeader(title: 'Settings', summary: Text('Saved as you change them')),
           Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _Sidebar(
-                  view: _view,
-                  onNavigate: _navigate,
-                  activeCount: activeCount,
-                  completedCount: completedDownloads.length,
-                ),
-                Expanded(
-                  child: Column(
-                    children: [
-                      // toolbar
-                      _Toolbar(
-                        title: title,
-                        showClipBanner: _showClipBanner && _view != _DesktopView.settings,
-                        onClipBannerTap: () => _showAddModal(fromClipboard: true),
-                        onAddUrl: _showAddModal,
-                      ),
-                      // content — list screens scroll themselves (lazy); others use a page scroll
-                      Expanded(
-                        child: switch (_view) {
-                          _DesktopView.active =>
-                            isEmpty
-                                ? _PageScroll(child: EmptyScreen(onAdd: _showAddModal))
-                                : ActiveScreen(onOpenDetail: _openDetail),
-                          _DesktopView.empty => _PageScroll(
-                            child: EmptyScreen(onAdd: _showAddModal),
-                          ),
-                          _DesktopView.detail => _PageScroll(
-                            child: DetailScreen(
-                              itemId: _selectedId ?? '',
-                              onBack: () => _navigate(_DesktopView.active),
-                            ),
-                          ),
-                          _DesktopView.completed => const CompletedScreen(),
-                          _DesktopView.settings => const _PageScroll(child: SettingsScreen()),
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(24, 6, 24, 40),
+              child: Align(alignment: Alignment.topLeft, child: SettingsScreen()),
             ),
           ),
         ],
+      ),
+    };
+
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.keyF, control: true): _focusSearch},
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          backgroundColor: c.bg0,
+          body: Column(
+            children: [
+              _TopBar(
+                search: search,
+                searchFocus: _searchFocus,
+                onSearchTyped: _onSearchTyped,
+                showClipBanner: _showClipBanner,
+                onClipBannerTap: () => _showAddModal(fromClipboard: true),
+                onAddUrl: _showAddModal,
+              ),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Sidebar(
+                      view: _view,
+                      filter: filter,
+                      onOpenActive: _openActive,
+                      onOpenCompleted: _openCompleted,
+                      onSettings: () => _navigate(_DesktopView.settings),
+                    ),
+                    Expanded(child: content),
+                    if (paneOpen)
+                      Container(
+                        width: _paneW,
+                        decoration: BoxDecoration(
+                          border: Border(left: BorderSide(color: c.line)),
+                        ),
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(20),
+                          child: DetailScreen(
+                            key: ValueKey(_selectedId),
+                            itemId: _selectedId!,
+                            pane: true,
+                            onBack: () => setState(() => _selectedId = null),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const _StatusBar(),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
-class _TitleBar extends StatelessWidget {
-  const _TitleBar();
+/// The window's one top bar: the logo, search, Add URL, a copied link on
+/// offer, and the window buttons. Its empty parts move the window.
+class _TopBar extends StatelessWidget {
+  const _TopBar({
+    required this.search,
+    required this.searchFocus,
+    required this.onSearchTyped,
+    required this.showClipBanner,
+    required this.onClipBannerTap,
+    required this.onAddUrl,
+  });
+
+  final String search;
+  final FocusNode searchFocus;
+  final VoidCallback onSearchTyped;
+  final bool showClipBanner;
+  final VoidCallback onClipBannerTap;
+  final VoidCallback onAddUrl;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     return Container(
-      height: 44,
+      height: 52,
       decoration: BoxDecoration(
-        color: c.bg1,
         border: Border(bottom: BorderSide(color: c.line)),
       ),
       child: Row(
         children: [
-          // draggable title region
-          Expanded(
-            child: DragToMoveArea(
-              child: Container(
-                alignment: Alignment.centerLeft,
-                padding: const EdgeInsets.only(left: 18),
-                child: Text(
-                  'Shinsoku — Download Manager',
-                  style: c.text.uiBase(color: c.low).copyWith(fontSize: 12.5),
-                ),
+          DragToMoveArea(
+            child: Container(
+              width: _sidebarW - 14,
+              height: 52,
+              padding: const EdgeInsets.only(left: 18),
+              alignment: Alignment.centerLeft,
+              child: const ShinsokuLogo(size: 24),
+            ),
+          ),
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460, minWidth: 180),
+              child: _ToolbarSearch(
+                placeholder: search,
+                focusNode: searchFocus,
+                onTyped: onSearchTyped,
               ),
             ),
           ),
-          // window controls (Windows convention: right-aligned)
+          const SizedBox(width: 12),
+          SBtn(
+            kind: BtnKind.primary,
+            icon: Icons.add_rounded,
+            onPressed: onAddUrl,
+            child: const Text('Add URL'),
+          ),
+          if (showClipBanner) ...[
+            const SizedBox(width: 10),
+            GestureDetector(
+              onTap: onClipBannerTap,
+              child: Container(
+                height: 34,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: c.accentWash,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: c.accent.withValues(alpha: 0.3)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.content_paste_rounded, size: 14, color: c.accent),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Link copied — download?',
+                      style: c.text.uiBase().copyWith(fontSize: 12.5),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          const Expanded(child: DragToMoveArea(child: SizedBox(height: 52))),
           const _WindowButtons(),
         ],
       ),
@@ -292,22 +385,39 @@ class _WindowButtonsState extends State<_WindowButtons> with WindowListener {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        _WinBtn(icon: Icons.remove_rounded, onTap: () => TrayService.instance.hideToTray()),
+        _WinBtn(
+          icon: Icons.remove_rounded,
+          label: 'Minimise to the tray',
+          onTap: () => TrayService.instance.hideToTray(),
+        ),
         _WinBtn(
           icon: _maximized ? Icons.filter_none_rounded : Icons.crop_square_rounded,
+          label: _maximized ? 'Restore' : 'Maximise',
           iconSize: _maximized ? 12.5 : 14,
           onTap: _toggleMaximize,
         ),
-        _WinBtn(icon: Icons.close_rounded, danger: true, onTap: () => windowManager.close()),
+        _WinBtn(
+          icon: Icons.close_rounded,
+          label: 'Close',
+          danger: true,
+          onTap: () => windowManager.close(),
+        ),
       ],
     );
   }
 }
 
 class _WinBtn extends StatefulWidget {
-  const _WinBtn({required this.icon, required this.onTap, this.danger = false, this.iconSize = 15});
+  const _WinBtn({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.danger = false,
+    this.iconSize = 15,
+  });
 
   final IconData icon;
+  final String label;
   final VoidCallback onTap;
   final bool danger;
   final double iconSize;
@@ -323,20 +433,24 @@ class _WinBtnState extends State<_WinBtn> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final hoverBg = widget.danger ? const Color(0xFFE13050) : c.bg3;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: Container(
-          width: 46,
-          height: 44,
-          color: _hover ? hoverBg : Colors.transparent,
-          alignment: Alignment.center,
-          child: Icon(
-            widget.icon,
-            size: widget.iconSize,
-            color: _hover ? (widget.danger ? Colors.white : c.hi) : c.low,
+    return Semantics(
+      button: true,
+      label: widget.label,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: Container(
+            width: 46,
+            height: 52,
+            color: _hover ? hoverBg : Colors.transparent,
+            alignment: Alignment.center,
+            child: Icon(
+              widget.icon,
+              size: widget.iconSize,
+              color: _hover ? (widget.danger ? Colors.white : c.hi) : c.mid,
+            ),
           ),
         ),
       ),
@@ -344,134 +458,111 @@ class _WinBtnState extends State<_WinBtn> {
   }
 }
 
-/// Standard page scroll for non-list screens (detail, settings, empty).
-class _PageScroll extends StatelessWidget {
-  const _PageScroll({required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) =>
-      SingleChildScrollView(padding: const EdgeInsets.fromLTRB(24, 24, 24, 40), child: child);
-}
-
-class _Sidebar extends StatelessWidget {
+class _Sidebar extends ConsumerWidget {
   const _Sidebar({
     required this.view,
-    required this.onNavigate,
-    required this.activeCount,
-    required this.completedCount,
+    required this.filter,
+    required this.onOpenActive,
+    required this.onOpenCompleted,
+    required this.onSettings,
   });
 
   final _DesktopView view;
-  final void Function(_DesktopView) onNavigate;
-  final int activeCount;
-  final int completedCount;
+  final ListFilter filter;
+  final void Function(ActiveState?) onOpenActive;
+  final void Function(FileKind?) onOpenCompleted;
+  final VoidCallback onSettings;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final isActive =
-        view == _DesktopView.active || view == _DesktopView.detail || view == _DesktopView.empty;
+    // ints in a record compare by value, so this rebuilds only when a count moves
+    final (total, running, waiting, paused, failed) = ref.watch(
+      activeStatsProvider.select(
+        (s) => (
+          s.total,
+          s.states[ActiveState.running] ?? 0,
+          s.states[ActiveState.waiting] ?? 0,
+          s.states[ActiveState.paused] ?? 0,
+          s.states[ActiveState.failed] ?? 0,
+        ),
+      ),
+    );
+    final states = {
+      ActiveState.running: running,
+      ActiveState.waiting: waiting,
+      ActiveState.paused: paused,
+      ActiveState.failed: failed,
+    };
+    final completed = ref.watch(completedProvider);
+    final kinds = countKinds(completed);
+    final onActive = view == _DesktopView.active;
+    final onCompleted = view == _DesktopView.completed;
 
     return Container(
-      width: 232,
+      width: _sidebarW,
       decoration: BoxDecoration(
-        color: c.bg1,
         border: Border(right: BorderSide(color: c.line)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(padding: const EdgeInsets.fromLTRB(6, 4, 6, 18), child: ShinsokuLogo(size: 30)),
           _NavItem(
             icon: Icons.bolt_rounded,
+            iconColor: c.accent,
             label: 'Downloading',
-            count: activeCount,
-            active: isActive,
-            accent: c.accent,
-            onTap: () => onNavigate(_DesktopView.active),
+            count: total,
+            active: onActive && filter.state == null,
+            onTap: () => onOpenActive(null),
           ),
           _NavItem(
             icon: Icons.check_circle_outline_rounded,
+            iconColor: c.mint,
             label: 'Completed',
-            count: completedCount,
-            active: view == _DesktopView.completed,
-            onTap: () => onNavigate(_DesktopView.completed),
+            count: completed.length,
+            active: onCompleted && filter.kind == null,
+            onTap: () => onOpenCompleted(null),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
-            child: Text(
-              'LIBRARY',
-              style: c.text.monoXs().copyWith(fontSize: 10, letterSpacing: 0.14 * 10),
-            ),
-          ),
-          _NavItem(
-            icon: Icons.videocam_outlined,
-            label: 'Video',
-            count: 5,
-            active: false,
-            onTap: () => onNavigate(_DesktopView.completed),
-          ),
-          _NavItem(
-            icon: Icons.download_outlined,
-            label: 'Applications',
-            count: 3,
-            active: false,
-            onTap: () => onNavigate(_DesktopView.completed),
-          ),
-          _NavItem(
-            icon: Icons.folder_zip_outlined,
-            label: 'Archives',
-            count: 4,
-            active: false,
-            onTap: () => onNavigate(_DesktopView.completed),
-          ),
-          _NavItem(
-            icon: Icons.music_note_outlined,
-            label: 'Music & Audio',
-            count: 2,
-            active: false,
-            onTap: () => onNavigate(_DesktopView.completed),
-          ),
-          const Spacer(),
-          // storage widget
-          Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: c.bg0,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.line),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('STORAGE', style: c.text.monoXs().copyWith(fontSize: 10.5)),
-                    Text('248 GB free', style: c.text.monoXs().copyWith(fontSize: 10.5)),
+          // scrolls rather than overflows a short window
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (states.values.any((n) => n > 0)) ...[
+                    const _SectionLabel('BY STATE'),
+                    for (final MapEntry(key: s, value: n) in states.entries)
+                      if (n > 0)
+                        _NavItem(
+                          dot: stateDot(c, s),
+                          label: s.label,
+                          count: n,
+                          active: onActive && filter.state == s,
+                          onTap: () => onOpenActive(s),
+                        ),
                   ],
-                ),
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(5),
-                  child: LinearProgressIndicator(
-                    value: 0.62,
-                    minHeight: 5,
-                    backgroundColor: c.bg3,
-                    valueColor: AlwaysStoppedAnimation(c.lineHi),
-                  ),
-                ),
-              ],
+                  if (kinds.isNotEmpty) ...[
+                    const _SectionLabel('LIBRARY'),
+                    for (final MapEntry(key: k, value: n) in kinds.entries)
+                      _NavItem(
+                        icon: kindIcon(k),
+                        label: k.label,
+                        count: n,
+                        active: onCompleted && filter.kind == k,
+                        onTap: () => onOpenCompleted(k),
+                      ),
+                  ],
+                ],
+              ),
             ),
           ),
+          const _StorageCard(),
           _NavItem(
-            icon: Icons.settings_outlined,
+            icon: Icons.tune_rounded,
             label: 'Settings',
             active: view == _DesktopView.settings,
-            onTap: () => onNavigate(_DesktopView.settings),
+            onTap: onSettings,
           ),
           const _VersionFooter(),
         ],
@@ -479,6 +570,68 @@ class _Sidebar extends StatelessWidget {
     );
   }
 }
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(10, 18, 10, 6),
+    child: Text(text, style: context.colors.text.section()),
+  );
+}
+
+/// Free space on the drive new downloads go to. Hidden until it is known.
+class _StorageCard extends ConsumerWidget {
+  const _StorageCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final space = ref.watch(diskSpaceProvider).value;
+    if (space == null || space.totalBytes == BigInt.zero) return const SizedBox.shrink();
+    final free = space.freeBytes.toInt();
+    final total = space.totalBytes.toInt();
+    final used = ((total - free) / total).clamp(0.0, 1.0);
+    final low = _lowSpace(free, total);
+    return Tooltip(
+      message: '${fmtBytes(free)} free of ${fmtBytes(total)} on the drive downloads go to',
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Storage', style: c.text.uiSm()),
+                Text(
+                  '${fmtBytes(free)} free',
+                  style: c.text.monoSm(color: low ? c.amber : c.mid).copyWith(fontSize: 11),
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: used,
+                minHeight: 3,
+                backgroundColor: c.bg3,
+                valueColor: AlwaysStoppedAnimation(low ? c.amber : c.bg4),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Under a gigabyte, or a twentieth of the drive, left.
+bool _lowSpace(int free, int total) => free < 1024 * 1024 * 1024 || free < total / 20;
 
 /// Bottom-of-sidebar version line; turns into an "Update available" prompt when a
 /// newer GitHub release is found. Own ConsumerWidget so the check doesn't rebuild
@@ -496,11 +649,11 @@ class _VersionFooter extends ConsumerWidget {
         child: GestureDetector(
           onTap: () => launchUrl(Uri.parse(update.url), mode: LaunchMode.externalApplication),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              gradient: c.accentSoftGradient,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: c.accent.withValues(alpha: 0.28)),
+              color: c.accentWash,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: c.accent.withValues(alpha: 0.3)),
             ),
             child: Row(
               children: [
@@ -509,10 +662,10 @@ class _VersionFooter extends ConsumerWidget {
                 Expanded(
                   child: Text(
                     'Update available',
-                    style: c.text.uiBase().copyWith(fontSize: 12.5, fontWeight: FontWeight.w500),
+                    style: c.text.uiBase(weight: FontWeight.w500).copyWith(fontSize: 12.5),
                   ),
                 ),
-                Text('v${update.latest}', style: c.text.monoXs(color: c.accent)),
+                Text('v${update.latest}', style: c.text.monoSm(color: c.accent)),
               ],
             ),
           ),
@@ -522,28 +675,34 @@ class _VersionFooter extends ConsumerWidget {
     final version = ref.watch(appVersionProvider).value;
     if (version == null) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(top: 10, left: 9),
-      child: Text('v$version', style: c.text.monoXs()),
+      padding: const EdgeInsets.only(top: 6, left: 10),
+      child: Text('v$version', style: c.text.monoSm(color: c.low).copyWith(fontSize: 11)),
     );
   }
 }
 
+/// A sidebar line: an icon or a coloured dot, its name and a count. The
+/// current one sits on a soft highlight.
 class _NavItem extends StatefulWidget {
   const _NavItem({
-    required this.icon,
     required this.label,
     required this.active,
     required this.onTap,
+    this.icon,
+    this.iconColor,
+    this.dot,
     this.count,
-    this.accent,
   });
 
-  final IconData icon;
   final String label;
   final bool active;
   final VoidCallback onTap;
+  final IconData? icon;
+
+  /// The icon's colour while this line is the current one.
+  final Color? iconColor;
+  final Color? dot;
   final int? count;
-  final Color? accent;
 
   @override
   State<_NavItem> createState() => _NavItemState();
@@ -555,50 +714,57 @@ class _NavItemState extends State<_NavItem> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          height: 38,
-          margin: const EdgeInsets.symmetric(vertical: 1),
-          padding: const EdgeInsets.only(left: 9, right: 12),
-          decoration: BoxDecoration(
-            color: widget.active ? c.bg3 : (_hovered ? c.bg2 : Colors.transparent),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              // active accent indicator — reserves its space when inactive so icons stay aligned
-              Container(
-                width: 3,
-                height: 18,
-                decoration: BoxDecoration(
-                  gradient: widget.active ? c.accentGradient : null,
-                  borderRadius: BorderRadius.circular(2),
+    final on = widget.active;
+    return Semantics(
+      button: true,
+      selected: on,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            height: 34,
+            margin: const EdgeInsets.symmetric(vertical: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: on ? c.bg3 : (_hovered ? c.bg2 : Colors.transparent),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 16,
+                  child: widget.dot != null
+                      ? Center(
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(color: widget.dot, shape: BoxShape.circle),
+                          ),
+                        )
+                      : Icon(widget.icon, size: 16, color: on ? (widget.iconColor ?? c.hi) : c.mid),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Icon(widget.icon, size: 17, color: widget.active ? (widget.accent ?? c.hi) : c.low),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Text(
-                  widget.label,
-                  style: c.text
-                      .uiBase(color: widget.active ? c.hi : c.mid)
-                      .copyWith(fontWeight: widget.active ? FontWeight.w500 : FontWeight.w400),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: c.text.uiBase(
+                      color: on ? c.hi : c.soft,
+                      weight: on ? FontWeight.w500 : FontWeight.w400,
+                    ),
+                  ),
                 ),
-              ),
-              if (widget.count != null)
-                Text(
-                  '${widget.count}',
-                  style: c.text
-                      .monoSm(color: widget.active ? c.mid : c.faint)
-                      .copyWith(fontSize: 11),
-                ),
-            ],
+                if (widget.count != null)
+                  Text(
+                    '${widget.count}',
+                    style: c.text.monoSm(color: on ? c.soft : c.low).copyWith(fontSize: 11),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -606,68 +772,131 @@ class _NavItemState extends State<_NavItem> {
   }
 }
 
-class _Toolbar extends StatelessWidget {
-  const _Toolbar({
-    required this.title,
-    required this.showClipBanner,
-    required this.onClipBannerTap,
-    required this.onAddUrl,
-  });
-
-  final String title;
-  final bool showClipBanner;
-  final VoidCallback onClipBannerTap;
-  final VoidCallback onAddUrl;
+/// Along the bottom of the window: how the downloads stand, the browser,
+/// off-peak hours and free space.
+class _StatusBar extends ConsumerWidget {
+  const _StatusBar();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
+    final stats = ref.watch(activeStatsProvider);
+    final done = ref.watch(completedProvider.select((l) => l.length));
+    final running = stats.states[ActiveState.running] ?? 0;
+    final left = stats.total == 0
+        ? '$done finished'
+        : '${stats.total} download${stats.total == 1 ? '' : 's'}'
+              '${running > 0 ? ' · $running running · ${fmtSpeed(stats.speedBps)}' : ''}';
+    final hours = ref.watch(settingsProvider.select((s) => s.offPeakHours));
+    final space = ref.watch(diskSpaceProvider).value;
+
+    Widget item(String text, {Color? color}) => Padding(
+      padding: const EdgeInsets.only(left: 18),
+      child: Text(text, style: c.text.uiSm(color: color)),
+    );
+
     return Container(
-      height: 64,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      height: 28,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: c.line)),
+        border: Border(top: BorderSide(color: c.line)),
       ),
       child: Row(
         children: [
           Expanded(
-            child: Text(title, style: c.text.uiLg(), overflow: TextOverflow.ellipsis),
+            child: Text(left, style: c.text.uiSm(), maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
-          if (showClipBanner) ...[
-            GestureDetector(
-              onTap: onClipBannerTap,
-              child: Container(
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 0),
-                decoration: BoxDecoration(
-                  gradient: c.accentSoftGradient,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: c.accent.withValues(alpha: 0.28)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.content_paste_rounded, size: 15, color: c.accent),
-                    const SizedBox(width: 9),
-                    Text(
-                      'Link copied — download?',
-                      style: c.text.uiBase().copyWith(fontSize: 12.5),
-                    ),
-                  ],
-                ),
-              ),
+          const _CaptureState(),
+          if (hours.days != 0 && hours.startMin != hours.endMin)
+            item('Off-peak ${fmtClock(hours.startMin)}–${fmtClock(hours.endMin)}'),
+          if (space != null && space.totalBytes > BigInt.zero)
+            item(
+              '${fmtBytes(space.freeBytes.toInt())} free',
+              color: _lowSpace(space.freeBytes.toInt(), space.totalBytes.toInt()) ? c.amber : null,
             ),
-            const SizedBox(width: 12),
-          ],
-          const SSearchInput(width: 220),
-          const SizedBox(width: 14),
-          SBtn(
-            kind: BtnKind.primary,
-            icon: Icons.add_rounded,
-            onPressed: onAddUrl,
-            child: const Text('Add URL'),
-          ),
         ],
       ),
+    );
+  }
+}
+
+/// The browser extension's link, while browser integration is on.
+class _CaptureState extends ConsumerWidget {
+  const _CaptureState();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final cap = ref.watch(captureProvider);
+    if (!cap.enabled) return const SizedBox.shrink();
+    final status = ref.watch(captureStatusProvider).value;
+    final running = (status?.running ?? cap.running) && cap.port != 0;
+    final seen = (status?.lastSeenMs ?? 0) > 0;
+    final (text, dot) = !running
+        ? ('Browser capture stopped', c.danger)
+        : seen
+        ? ('${cap.paired.isEmpty ? 'Browser' : cap.paired.last.name} connected', c.mint)
+        : ('Waiting for your browser', c.amber);
+    return Padding(
+      padding: const EdgeInsets.only(left: 18),
+      child: Row(
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(text, style: c.text.uiSm()),
+        ],
+      ),
+    );
+  }
+}
+
+/// The top bar's search box, kept in step with the list filter: a search
+/// cleared elsewhere (the no-match note's button) empties it too.
+class _ToolbarSearch extends ConsumerStatefulWidget {
+  const _ToolbarSearch({required this.placeholder, required this.focusNode, required this.onTyped});
+
+  final String placeholder;
+  final FocusNode focusNode;
+  final VoidCallback onTyped;
+
+  @override
+  ConsumerState<_ToolbarSearch> createState() => _ToolbarSearchState();
+}
+
+class _ToolbarSearchState extends ConsumerState<_ToolbarSearch> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: ref.read(listFilterProvider).search);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(listFilterProvider.select((f) => f.search), (_, next) {
+      if (_ctrl.text != next) _ctrl.text = next;
+    });
+    return SSearchInput(
+      width: double.infinity,
+      controller: _ctrl,
+      focusNode: widget.focusNode,
+      placeholder: widget.placeholder,
+      shortcut: 'Ctrl F',
+      onChanged: (text) {
+        ref.read(listFilterProvider.notifier).setSearch(text);
+        widget.onTyped();
+      },
     );
   }
 }

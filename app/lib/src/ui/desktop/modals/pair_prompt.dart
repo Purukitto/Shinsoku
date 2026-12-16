@@ -46,15 +46,11 @@ class _PairPromptState extends ConsumerState<PairPrompt> {
       child: Container(
         width: 440,
         decoration: BoxDecoration(
-          color: c.bg2,
-          borderRadius: BorderRadius.circular(20),
+          color: c.bg1,
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(color: c.lineHi),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.6),
-              blurRadius: 80,
-              offset: const Offset(0, 30),
-            ),
+          boxShadow: const [
+            BoxShadow(color: Color(0x80000000), blurRadius: 40, offset: Offset(0, 16)),
           ],
         ),
         padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
@@ -82,8 +78,8 @@ class _PairPromptState extends ConsumerState<PairPrompt> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                 decoration: BoxDecoration(
-                  color: c.bg0,
-                  borderRadius: BorderRadius.circular(10),
+                  color: c.input,
+                  borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: c.line),
                 ),
                 child: Text(

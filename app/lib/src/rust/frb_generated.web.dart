@@ -64,6 +64,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CapturePairAsk dco_decode_box_autoadd_capture_pair_ask(dynamic raw);
 
   @protected
+  DiskSpace dco_decode_box_autoadd_disk_space(dynamic raw);
+
+  @protected
   DownloadItem dco_decode_box_autoadd_download_item(dynamic raw);
 
   @protected
@@ -80,6 +83,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CaptureStatus dco_decode_capture_status(dynamic raw);
+
+  @protected
+  DiskSpace dco_decode_disk_space(dynamic raw);
 
   @protected
   DownloadItem dco_decode_download_item(dynamic raw);
@@ -134,6 +140,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CapturePairAsk? dco_decode_opt_box_autoadd_capture_pair_ask(dynamic raw);
+
+  @protected
+  DiskSpace? dco_decode_opt_box_autoadd_disk_space(dynamic raw);
 
   @protected
   DownloadItem? dco_decode_opt_box_autoadd_download_item(dynamic raw);
@@ -213,6 +222,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CapturePairAsk sse_decode_box_autoadd_capture_pair_ask(SseDeserializer deserializer);
 
   @protected
+  DiskSpace sse_decode_box_autoadd_disk_space(SseDeserializer deserializer);
+
+  @protected
   DownloadItem sse_decode_box_autoadd_download_item(SseDeserializer deserializer);
 
   @protected
@@ -229,6 +241,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CaptureStatus sse_decode_capture_status(SseDeserializer deserializer);
+
+  @protected
+  DiskSpace sse_decode_disk_space(SseDeserializer deserializer);
 
   @protected
   DownloadItem sse_decode_download_item(SseDeserializer deserializer);
@@ -283,6 +298,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CapturePairAsk? sse_decode_opt_box_autoadd_capture_pair_ask(SseDeserializer deserializer);
+
+  @protected
+  DiskSpace? sse_decode_opt_box_autoadd_disk_space(SseDeserializer deserializer);
 
   @protected
   DownloadItem? sse_decode_opt_box_autoadd_download_item(SseDeserializer deserializer);
@@ -365,6 +383,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_capture_pair_ask(CapturePairAsk self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_disk_space(DiskSpace self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_download_item(DownloadItem self, SseSerializer serializer);
 
   @protected
@@ -381,6 +402,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_capture_status(CaptureStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_disk_space(DiskSpace self, SseSerializer serializer);
 
   @protected
   void sse_encode_download_item(DownloadItem self, SseSerializer serializer);
@@ -435,6 +459,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_capture_pair_ask(CapturePairAsk? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_disk_space(DiskSpace? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_download_item(DownloadItem? self, SseSerializer serializer);

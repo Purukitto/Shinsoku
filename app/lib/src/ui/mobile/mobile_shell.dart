@@ -2,9 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../models/download_item.dart';
 import '../../models/links.dart';
 import '../../providers/downloads_provider.dart';
+import '../../providers/list_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/version_provider.dart';
 import '../../services/link_service.dart';
@@ -15,8 +15,10 @@ import '../desktop/screens/completed_screen.dart';
 import '../desktop/screens/detail_screen.dart';
 import '../desktop/screens/empty_screen.dart';
 import '../desktop/screens/settings_screen.dart';
-import '../desktop/widgets/speed_hero.dart';
+import '../widgets/list_tools.dart';
 import '../widgets/logo.dart';
+import '../widgets/s_btn.dart';
+import '../widgets/segmented_control.dart';
 import 'mobile_download_row.dart';
 
 enum _Tab { downloading, completed, settings }
@@ -39,9 +41,14 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
   /// The clip last looked at, so each one is read and offered once.
   int? _clipStamp;
 
+  /// The header holds the search field instead of the logo.
+  bool _searching = false;
+  late final TextEditingController _search;
+
   @override
   void initState() {
     super.initState();
+    _search = TextEditingController(text: ref.read(listFilterProvider).search);
     WidgetsBinding.instance.addObserver(this);
     LinkService.listen(_onShared);
     _checkClipboard();
@@ -51,6 +58,7 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
   void dispose() {
     LinkService.stop();
     WidgetsBinding.instance.removeObserver(this);
+    _search.dispose();
     super.dispose();
   }
 
@@ -90,6 +98,12 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
     }
     setState(() => _tab = _Tab.downloading);
     _showAdd(url: link);
+  }
+
+  void _closeSearch() {
+    _search.clear();
+    ref.read(listFilterProvider.notifier).clearSearch();
+    setState(() => _searching = false);
   }
 
   void _openDetail(String id) =>
@@ -133,9 +147,7 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
   Widget build(BuildContext context) {
     final c = context.colors;
     // Only the count, so the shell doesn't rebuild on every progress tick.
-    final activeCount = ref.watch(
-      downloadsProvider.select((l) => l.where((i) => i.status != DownloadStatus.completed).length),
-    );
+    final activeCount = ref.watch(activeStatsProvider.select((s) => s.total));
     ref.listen(settingsProvider.select((s) => s.clipboardMonitor), (_, on) {
       if (on) {
         _clipStamp = null; // look again at what is there now
@@ -144,8 +156,23 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
         setState(() => _clipLink = null);
       }
     });
+    ref.listen(listFilterProvider.select((f) => f.search), (_, next) {
+      if (_search.text != next) _search.text = next;
+    });
     final clipLink = _clipLink;
+    final searching = _searching && _tab != _Tab.settings;
 
+    return PopScope(
+      // back closes the search before it leaves the app
+      canPop: !searching,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _closeSearch();
+      },
+      child: _scaffold(c, activeCount, clipLink, searching),
+    );
+  }
+
+  Widget _scaffold(SColors c, int activeCount, String? clipLink, bool searching) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value:
           (Theme.of(context).brightness == Brightness.dark
@@ -158,7 +185,13 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
           bottom: false,
           child: Column(
             children: [
-              const _Header(),
+              _Header(
+                search: searching ? _search : null,
+                canSearch: _tab != _Tab.settings,
+                onSearch: () => setState(() => _searching = true),
+                onCloseSearch: _closeSearch,
+                onChanged: ref.read(listFilterProvider.notifier).setSearch,
+              ),
               if (_tab == _Tab.downloading && clipLink != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -171,16 +204,27 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
               Expanded(
                 child: switch (_tab) {
                   _Tab.downloading =>
-                    activeCount == 0
+                    activeCount == 0 &&
+                            !ref.watch(
+                              listFilterProvider.select((f) => f.searching || f.state != null),
+                            )
                         ? SingleChildScrollView(
                             padding: const EdgeInsets.all(16),
                             child: EmptyScreen(onAdd: _showAdd),
                           )
                         : _DownloadingList(onOpen: _openDetail),
                   _Tab.completed => const CompletedScreen(),
-                  _Tab.settings => const SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(16, 16, 16, 32),
-                    child: SettingsScreen(),
+                  _Tab.settings => const Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      PageHeader(title: 'Settings', compact: true),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          padding: EdgeInsets.fromLTRB(16, 4, 16, 32),
+                          child: SettingsScreen(),
+                        ),
+                      ),
+                    ],
                   ),
                 },
               ),
@@ -190,37 +234,76 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
         floatingActionButton: _tab == _Tab.downloading && activeCount > 0
             ? _AddButton(onTap: _showAdd)
             : null,
-        bottomNavigationBar: _BottomNav(
-          tab: _tab,
-          activeCount: activeCount,
-          completedCount: completedDownloads.length,
-          onSelect: (t) => setState(() => _tab = t),
-        ),
+        bottomNavigationBar: _BottomNav(tab: _tab, onSelect: (t) => setState(() => _tab = t)),
       ),
     );
   }
 }
 
 class _Header extends StatelessWidget {
-  const _Header();
+  const _Header({
+    required this.search,
+    required this.canSearch,
+    required this.onSearch,
+    required this.onCloseSearch,
+    required this.onChanged,
+  });
+
+  /// The search field's text while searching; null shows the logo.
+  final TextEditingController? search;
+
+  /// Whether this tab has a list to search.
+  final bool canSearch;
+  final VoidCallback onSearch;
+  final VoidCallback onCloseSearch;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final search = this.search;
     return Container(
       height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.only(left: 16, right: 6),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: c.line)),
       ),
       child: Row(
-        children: [
-          ShinsokuLogo(size: 28),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Align(alignment: Alignment.centerRight, child: _UpdateChip()),
-          ),
-        ],
+        children: search != null
+            ? [
+                Expanded(
+                  child: SSearchInput(
+                    width: double.infinity,
+                    controller: search,
+                    autofocus: true,
+                    placeholder: 'Search',
+                    onChanged: onChanged,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                SIconBtn(
+                  icon: Icons.arrow_back_rounded,
+                  size: 44,
+                  tooltip: 'Close search',
+                  onPressed: onCloseSearch,
+                ),
+              ]
+            : [
+                const ShinsokuLogo(size: 26),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Align(alignment: Alignment.centerRight, child: _UpdateChip()),
+                ),
+                if (canSearch) ...[
+                  const SizedBox(width: 4),
+                  SIconBtn(
+                    icon: Icons.search_rounded,
+                    size: 44,
+                    tooltip: 'Search',
+                    onPressed: onSearch,
+                  ),
+                ],
+              ],
       ),
     );
   }
@@ -246,9 +329,9 @@ class _UpdateChip extends ConsumerWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
-            gradient: c.accentSoftGradient,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: c.accent.withValues(alpha: 0.28)),
+            color: c.accentWash,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: c.accent.withValues(alpha: 0.3)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -265,7 +348,14 @@ class _UpdateChip extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 7),
-              Text('v${update.latest}', style: c.text.monoXs(color: c.accent)),
+              Flexible(
+                child: Text(
+                  'v${update.latest}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: c.text.monoSm(color: c.accent),
+                ),
+              ),
             ],
           ),
         ),
@@ -288,9 +378,9 @@ class _ClipOffer extends StatelessWidget {
     final c = context.colors;
     return Container(
       decoration: BoxDecoration(
-        gradient: c.accentSoftGradient,
+        color: c.accentWash,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: c.accent.withValues(alpha: 0.28)),
+        border: Border.all(color: c.accent.withValues(alpha: 0.3)),
       ),
       child: Row(
         children: [
@@ -319,7 +409,7 @@ class _ClipOffer extends StatelessWidget {
                               link,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: c.text.monoXs(),
+                              style: c.text.monoSm(color: c.mid),
                             ),
                           ],
                         ),
@@ -357,20 +447,28 @@ class _DownloadingList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Structural changes only; each row watches its own item.
     final ids = ref.watch(visibleDownloadIdsProvider);
-    return ListView.builder(
-      // bottom room for the add button
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-      itemCount: ids.length + 1,
-      itemBuilder: (context, i) {
-        if (i == 0) return const RepaintBoundary(child: SpeedHero());
-        final id = ids[i - 1];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: RepaintBoundary(
-            child: MobileDownloadRow(key: ValueKey(id), id: id, onOpen: () => onOpen(id)),
-          ),
-        );
-      },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ActivePageHeader(shown: ids.length, compact: true),
+        const StateChips(),
+        const RepaintBoundary(child: ThroughputStrip(compact: true)),
+        Expanded(
+          child: ids.isEmpty
+              ? const SingleChildScrollView(child: NoMatches())
+              : ListView.builder(
+                  // bottom room for the add button
+                  padding: const EdgeInsets.only(bottom: 96),
+                  itemCount: ids.length,
+                  itemBuilder: (context, i) {
+                    final id = ids[i];
+                    return RepaintBoundary(
+                      child: MobileDownloadRow(key: ValueKey(id), id: id, onOpen: () => onOpen(id)),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }
@@ -413,33 +511,24 @@ class _AddButton extends StatelessWidget {
           height: 56,
           decoration: BoxDecoration(
             gradient: c.accentGradient,
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: [
-              BoxShadow(
-                color: c.accentFill[0].withValues(alpha: 0.35),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              ),
+            borderRadius: BorderRadius.circular(16),
+            // lifted off the list, without a coloured glow
+            boxShadow: const [
+              BoxShadow(color: Color(0x73000000), blurRadius: 16, offset: Offset(0, 6)),
             ],
           ),
-          child: const Icon(Icons.add_rounded, size: 26, color: Colors.white),
+          child: Icon(Icons.add_rounded, size: 26, color: c.accentInk),
         ),
       ),
     );
   }
 }
 
+/// The three tabs. The current one sits on a soft pill behind its icon.
 class _BottomNav extends StatelessWidget {
-  const _BottomNav({
-    required this.tab,
-    required this.activeCount,
-    required this.completedCount,
-    required this.onSelect,
-  });
+  const _BottomNav({required this.tab, required this.onSelect});
 
   final _Tab tab;
-  final int activeCount;
-  final int completedCount;
   final ValueChanged<_Tab> onSelect;
 
   @override
@@ -453,18 +542,12 @@ class _BottomNav extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 64,
+          height: 68,
           child: Row(
             children: [
-              _item(c, _Tab.downloading, Icons.bolt_rounded, 'Downloading', activeCount),
-              _item(
-                c,
-                _Tab.completed,
-                Icons.check_circle_outline_rounded,
-                'Completed',
-                completedCount,
-              ),
-              _item(c, _Tab.settings, Icons.settings_outlined, 'Settings', null),
+              _item(c, _Tab.downloading, Icons.bolt_rounded, 'Downloading', c.accent),
+              _item(c, _Tab.completed, Icons.check_circle_outline_rounded, 'Completed', c.mint),
+              _item(c, _Tab.settings, Icons.tune_rounded, 'Settings', c.hi),
             ],
           ),
         ),
@@ -472,7 +555,7 @@ class _BottomNav extends StatelessWidget {
     );
   }
 
-  Widget _item(SColors c, _Tab t, IconData icon, String label, int? count) {
+  Widget _item(SColors c, _Tab t, IconData icon, String label, Color tint) {
     final on = tab == t;
     return Expanded(
       child: Semantics(
@@ -484,13 +567,22 @@ class _BottomNav extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 22, color: on ? c.accent : c.low),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 56,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: on ? c.bg3 : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Icon(icon, size: 20, color: on ? tint : c.mid),
+              ),
               const SizedBox(height: 4),
               Text(
-                count == null || count == 0 ? label : '$label  $count',
+                label,
                 style: c.text
                     .uiSm(color: on ? c.hi : c.mid)
-                    .copyWith(fontWeight: on ? FontWeight.w500 : FontWeight.w400),
+                    .copyWith(fontWeight: on ? FontWeight.w600 : FontWeight.w400),
               ),
             ],
           ),

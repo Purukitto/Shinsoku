@@ -91,6 +91,19 @@ pub fn remove_download(engine: &ShinsokuEngine, id: String) {
     engine.manager.remove(&id);
 }
 
+/// Stop every download that is running or waiting to run.
+#[frb(sync)]
+pub fn pause_all(engine: &ShinsokuEngine) {
+    engine.manager.pause_all();
+}
+
+/// Queue every paused download, and every failed one except those whose link
+/// expired; they start as slots free up.
+#[frb(sync)]
+pub fn resume_all(engine: &ShinsokuEngine) {
+    engine.manager.resume_all();
+}
+
 /// Run a download only during off-peak hours (`on`), or as soon as a slot is
 /// free. Scheduling a stopped download queues it for the next off-peak hours.
 #[frb(sync)]
@@ -159,6 +172,22 @@ pub fn get_progress(engine: &ShinsokuEngine) -> Vec<DownloadProgress> {
 
 pub fn get_download(engine: &ShinsokuEngine, id: String) -> Option<DownloadItem> {
     engine.manager.get(&id)
+}
+
+/// Bytes on the drive that holds a folder; `free` is what may still be written.
+pub struct DiskSpace {
+    pub free_bytes: u64,
+    pub total_bytes: u64,
+}
+
+/// Space on the drive holding `path` (or the nearest folder above it that
+/// exists); `None` when the system can't say. Not sync: a network drive can be
+/// slow to answer.
+pub fn disk_space(path: String) -> Option<DiskSpace> {
+    crate::storage::space::disk_space(std::path::Path::new(&path)).map(|s| DiskSpace {
+        free_bytes: s.free,
+        total_bytes: s.total,
+    })
 }
 
 /// True when the URL path ends in `.m3u8` (query/fragment ignored) — an HLS

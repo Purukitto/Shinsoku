@@ -8,10 +8,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/misc.dart';
 
 import '../models/download_item.dart';
+import '../models/list_query.dart';
 import '../providers/autostart_provider.dart';
 import '../providers/capture_provider.dart';
 import '../providers/downloads_provider.dart';
 import '../providers/settings_provider.dart';
+import '../rust/api.dart' as rust;
 import '../services/autostart_service.dart';
 import '../services/settings_service.dart';
 import 'mock_data.dart';
@@ -36,6 +38,22 @@ class _MockDownloads extends DownloadsNotifier {
 
   @override
   void remove(String id) => state = state.where((d) => d.id != id).toList();
+
+  @override
+  void pauseAll() => state = [
+    for (final d in state)
+      d.status == DownloadStatus.downloading || d.status == DownloadStatus.queued
+          ? d.copyWith(status: DownloadStatus.paused, speedBps: 0)
+          : d,
+  ];
+
+  @override
+  void resumeAll() => state = [
+    for (final d in state)
+      d.status == DownloadStatus.paused || (d.status == DownloadStatus.error && !d.linkExpired)
+          ? d.copyWith(status: DownloadStatus.downloading)
+          : d,
+  ];
 
   @override
   Future<void> add({
@@ -100,6 +118,10 @@ class _MockSettings extends SettingsNotifier {
       state = state.copyWith(offPeakStartMin: startMin, offPeakEndMin: endMin);
   @override
   void setOffPeakDays(int days) => state = state.copyWith(offPeakDays: days);
+  @override
+  void setActiveSort(ActiveSort order) => state = state.copyWith(activeSort: order);
+  @override
+  void setDoneSort(DoneSort order) => state = state.copyWith(doneSort: order);
 }
 
 /// Startup entry kept in memory, never written to the system.
@@ -137,4 +159,12 @@ final List<Override> screenshotOverrides = <Override>[
     (ref, id) => Stream<DownloadItem?>.value(ref.watch(downloadItemProvider(id))),
   ),
   captureStatusProvider.overrideWith((ref) => Stream.value(mockCaptureStatus)),
+  // the sidebar's storage card, without asking the real drive
+  diskSpaceProvider.overrideWith(
+    (ref) => Stream.value(
+      rust.DiskSpace(freeBytes: BigInt.from(248 * _gib), totalBytes: BigInt.from(652 * _gib)),
+    ),
+  ),
 ];
+
+const _gib = 1024 * 1024 * 1024;

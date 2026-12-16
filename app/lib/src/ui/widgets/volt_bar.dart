@@ -2,11 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/colors.dart';
 
 class VoltBar extends StatelessWidget {
-  const VoltBar({super.key, required this.value, this.height = 6, this.dim = false});
+  const VoltBar({super.key, required this.value, this.height = 4, this.dim = false, this.color});
 
   final double value; // 0.0–1.0
   final double height;
   final bool dim;
+
+  /// A flat fill in place of the gradient, such as the danger colour.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -33,8 +36,8 @@ class VoltBar extends StatelessWidget {
                   heightFactor: 1.0,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      gradient: dim ? null : c.accentGradient,
-                      color: dim ? c.bg4 : null,
+                      gradient: dim || color != null ? null : c.accentGradient,
+                      color: color ?? (dim ? c.mid.withValues(alpha: 0.55) : null),
                     ),
                   ),
                 ),

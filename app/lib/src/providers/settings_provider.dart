@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 
+import '../models/list_query.dart';
 import '../rust/api.dart' as rust;
 import '../services/settings_service.dart';
 import 'downloads_provider.dart';
@@ -113,6 +114,10 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setPureBlack(bool on) => _set(state.copyWith(pureBlack: on));
 
   void setAccent(String id) => _set(state.copyWith(accent: id));
+
+  void setActiveSort(ActiveSort order) => _set(state.copyWith(activeSort: order));
+
+  void setDoneSort(DoneSort order) => _set(state.copyWith(doneSort: order));
 }
 
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);

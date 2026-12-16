@@ -56,9 +56,13 @@ class SColors extends ThemeExtension<SColors> {
     required this.line,
     required this.lineHi,
     required this.hi,
+    required this.soft,
     required this.mid,
     required this.low,
     required this.faint,
+    required this.zebra,
+    required this.selected,
+    required this.input,
     required this.amber,
     required this.mint,
     required this.danger,
@@ -79,9 +83,14 @@ class SColors extends ThemeExtension<SColors> {
     line: pureBlack ? const Color(0xFF1F1E23) : const Color(0xFF2C2A32),
     lineHi: pureBlack ? const Color(0xFF2E2C34) : const Color(0xFF3A3742),
     hi: const Color(0xFFF3F1F7),
+    soft: const Color(0xFFC9C5D1),
     mid: const Color(0xFF9D99A6),
-    low: const Color(0xFF6A6672),
+    // the dimmest text: still 4.5:1 on every panel
+    low: const Color(0xFF8A8493),
     faint: const Color(0xFF48454F),
+    zebra: pureBlack ? const Color(0xFF060508) : const Color(0xFF17161A),
+    selected: pureBlack ? const Color(0xFF15121C) : const Color(0xFF221F2A),
+    input: pureBlack ? const Color(0xFF000000) : const Color(0xFF0F0E12),
     amber: const Color(0xFFFFC24D),
     mint: const Color(0xFF7FE0B0),
     danger: const Color(0xFFFF7A6B),
@@ -103,9 +112,13 @@ class SColors extends ThemeExtension<SColors> {
     line: const Color(0xFFE4E2E8),
     lineHi: const Color(0xFFD5D2DB),
     hi: const Color(0xFF18161C),
+    soft: const Color(0xFF36323F),
     mid: const Color(0xFF5E5A67),
-    low: const Color(0xFF878390),
+    low: const Color(0xFF6B6774),
     faint: const Color(0xFFB4B0BC),
+    zebra: const Color(0xFFECEBF0),
+    selected: const Color(0xFFE9E1FA),
+    input: const Color(0xFFFFFFFF),
     amber: const Color(0xFFA86A00),
     mint: const Color(0xFF178A55),
     danger: const Color(0xFFD93D2E),
@@ -127,11 +140,22 @@ class SColors extends ThemeExtension<SColors> {
   final Color line;
   final Color lineHi;
 
-  // text hierarchy
+  // text hierarchy: [low] is the dimmest text; [faint] is for tracks and
+  // dividers, never text
   final Color hi;
+  final Color soft;
   final Color mid;
   final Color low;
   final Color faint;
+
+  /// Every other row of a list.
+  final Color zebra;
+
+  /// The selected row.
+  final Color selected;
+
+  /// Inside text fields, a step darker than the panel.
+  final Color input;
 
   // semantic
   final Color amber;
@@ -159,6 +183,9 @@ class SColors extends ThemeExtension<SColors> {
     stops: const [0.0, 0.46, 1.0],
   );
 
+  /// A quiet tint of the accent, for a highlight that isn't an action.
+  Color get accentWash => accent.withValues(alpha: 0.11);
+
   LinearGradient get accentSoftGradient => LinearGradient(
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
@@ -181,9 +208,13 @@ class SColors extends ThemeExtension<SColors> {
     Color? line,
     Color? lineHi,
     Color? hi,
+    Color? soft,
     Color? mid,
     Color? low,
     Color? faint,
+    Color? zebra,
+    Color? selected,
+    Color? input,
     Color? amber,
     Color? mint,
     Color? danger,
@@ -201,9 +232,13 @@ class SColors extends ThemeExtension<SColors> {
     line: line ?? this.line,
     lineHi: lineHi ?? this.lineHi,
     hi: hi ?? this.hi,
+    soft: soft ?? this.soft,
     mid: mid ?? this.mid,
     low: low ?? this.low,
     faint: faint ?? this.faint,
+    zebra: zebra ?? this.zebra,
+    selected: selected ?? this.selected,
+    input: input ?? this.input,
     amber: amber ?? this.amber,
     mint: mint ?? this.mint,
     danger: danger ?? this.danger,
@@ -228,9 +263,13 @@ class SColors extends ThemeExtension<SColors> {
       line: l(line, other.line),
       lineHi: l(lineHi, other.lineHi),
       hi: l(hi, other.hi),
+      soft: l(soft, other.soft),
       mid: l(mid, other.mid),
       low: l(low, other.low),
       faint: l(faint, other.faint),
+      zebra: l(zebra, other.zebra),
+      selected: l(selected, other.selected),
+      input: l(input, other.input),
       amber: l(amber, other.amber),
       mint: l(mint, other.mint),
       danger: l(danger, other.danger),

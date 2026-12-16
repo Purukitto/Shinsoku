@@ -160,6 +160,7 @@ final List<CompletedDownload> mockCompleted = [
     totalBytes: (48 * _mb).round(),
     avgSpeedBps: 12400000,
     completedAt: _ago(const Duration(seconds: 40)),
+    checksum: '5f1c09e2a7b4d83c6e0f2a91b7d4c8e3f6a2b9d0c1e4f7a8b3d6c9e2f5a8b1d4',
   ),
   CompletedDownload(
     name: 'Lossless_Discography_FLAC.zip',
@@ -168,6 +169,7 @@ final List<CompletedDownload> mockCompleted = [
     totalBytes: (2.1 * _gb).round(),
     avgSpeedBps: 28600000,
     completedAt: _ago(const Duration(minutes: 20)),
+    checksum: '9b3e7a1c4d8f2e6b0a5c9d3f7e1b4a8c2d6f0e3b7a1c5d9f3e7b1a4c8d2f6e0b',
   ),
   CompletedDownload(
     name: 'Sample_Pack_Vol3_96k.zip',
@@ -176,6 +178,7 @@ final List<CompletedDownload> mockCompleted = [
     totalBytes: (1.3 * _gb).round(),
     avgSpeedBps: 31200000,
     completedAt: _ago(const Duration(hours: 3)),
+    checksum: 'c4e7d2a9f1b6e3c8a5d0f7b2e9c4a1d6f3b8e5c2a7d4f9b1e6c3a8d5f2b7e4a9',
   ),
   CompletedDownload(
     name: 'Final_Render_8K.mp4',
@@ -184,6 +187,8 @@ final List<CompletedDownload> mockCompleted = [
     totalBytes: (6.8 * _gb).round(),
     avgSpeedBps: 52800000,
     completedAt: _ago(const Duration(hours: 5)),
+    checksum: '0f3d8b2e6a9c1f4d7b0e3a6c9f2d5b8e1a4c7f0d3b6e9a2c5f8d1b4e7a0c3f6d',
+    checksumVerified: true,
   ),
   CompletedDownload(
     name: 'Wallpapers_5K_Bundle.zip',
@@ -208,6 +213,8 @@ final List<CompletedDownload> mockCompleted = [
     totalBytes: (4.1 * _gb).round(),
     avgSpeedBps: 41700000,
     completedAt: _ago(const Duration(days: 2)),
+    checksum: '45ad6b9045ad6b9045ad6b9045ad6b9045ad6b9045ad6b9045ad6b9045ad6b90',
+    checksumVerified: true,
   ),
   CompletedDownload(
     name: 'node-v18.20.0-x64.msi',

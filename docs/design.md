@@ -1,0 +1,114 @@
+# Design
+
+How Shinsoku looks, and the rules a new screen, dialog or control follows. The
+tokens live in `app/lib/src/theme/` and the building blocks in
+`app/lib/src/ui/widgets/`; use those rather than new values or one-off widgets.
+
+## Principles
+
+- **A tool, not a showcase.** Lists are dense and scannable; a screen shows facts,
+  not decoration. The thing to do next is one button, not five.
+- **Colour means something.** The accent gradient (violet → magenta → amber) marks
+  Shinsoku and what moves: the logo, the one main button on a screen, progress that
+  is running, the speed line. Everywhere else colour carries meaning only: **amber**
+  for waiting or needing attention, **mint** for done or verified, **danger** for
+  failed. All the rest is greys.
+- **Flat, lit by hairlines.** Panels sit on the ground with a 1 px border. No glow,
+  no gradient washes behind content. A shadow only under what floats (dialogs,
+  menus, the phone's add button), and always black.
+- **Words, not badges.** A state is a word in sentence case ("Waiting for a free
+  slot"), with a dot when it sits in a pill. Labels are sentence case too; the only
+  capitals left are the sidebar's section names (BY STATE, LIBRARY) and the strip's
+  THROUGHPUT.
+- **Readable.** Every text colour clears 4.5:1 on what it sits on. `low` is the
+  dimmest text; `faint` is for tracks, dividers and disabled icons, never text.
+
+## Tokens
+
+Colours (`SColors`, dark; light and pure black follow the same roles):
+
+| Token | Dark | Use |
+| --- | --- | --- |
+| `bg0` | `#141317` | The window's ground |
+| `bg1` | `#1A191E` | Cards, panels, the phone's tab bar |
+| `bg2` | `#201E25` | Hover; menus |
+| `bg3` | `#28262E` | The current sidebar line or tab; pressed |
+| `zebra` | `#17161A` | Every other row of a list |
+| `selected` | `#221F2A` | The selected row |
+| `input` | `#0F0E12` | Inside text fields and the search pill |
+| `line` / `lineHi` | `#2C2A32` / `#3A3742` | Hairlines; outlined buttons |
+| `hi` / `soft` / `mid` / `low` | `#F3F1F7` / `#C9C5D1` / `#9D99A6` / `#8A8493` | Text, strongest to dimmest |
+| `faint` | `#48454F` | Tracks and dividers only |
+| `amber` / `mint` / `danger` | `#FFC24D` / `#7FE0B0` / `#FF7A6B` | Waiting, done, failed |
+| accent | `#A25CFF` → `#FF63B6` → `#FFCE4D` | See Principles; `accentWash` is its quiet tint |
+
+Type (`SText`, through `context.colors.text`):
+
+- **Body** in the system's own font: Segoe UI Variable (Segoe UI before Windows
+  11), Roboto on Android, the desktop's sans on Linux. `uiSm` 12, `uiBase` 13.5,
+  `uiMd` 14.5; `fieldLabel` over a field; `section` for the capitalised sidebar
+  names.
+- **Headings** in Space Grotesk (bundled): `head()`, `uiLg`, `uiXl`. Page titles,
+  the selected download's name, card and dialog titles, the wordmark.
+- **Figures** in JetBrains Mono (bundled): `mono*`. Sizes, speeds, times,
+  percentages, hashes, paths.
+
+Corners: **6** for small buttons, icon buttons and inputs; **8** for medium buttons,
+list items, menus and segmented controls; **12** for cards, dialogs and panels; a
+**pill** for search, chips and status pills.
+
+Sizes: desktop table rows 56 px (68 when the bar moves under the name), phone rows
+76, sidebar lines 34, the top bar 52, the status bar 28. Pages are padded 24 on
+desktop and 16 on a phone. Touch targets on a phone are at least 44 px.
+
+## Layout
+
+**Desktop.** One top bar holds the logo, the search pill (Ctrl+F), Add URL and the
+window buttons; its empty parts move the window. Under it: the sidebar (the two
+lists, By state, the Library, storage, Settings), the page, and for a selected
+download a pane on the right. A status bar runs along the bottom.
+
+**A page** starts with `PageHeader`: the title and a count in the heading font, one
+summary line under them ("4 running at 67.4 MB/s · 1 paused"), and its tools on the
+right, sort first. When the page is too narrow for labelled buttons they fold into
+icons and a ⋯ menu.
+
+**Lists are tables**: sentence-case column names, every other row shaded, the
+selected row marked with a 2 px accent line on its left. As the table narrows it
+drops columns: speed and time left move under the name, then the progress bar does.
+Rarely used actions go in the row's ⋯ menu, not in more buttons.
+
+**Phone.** A header with the logo and search; the page header; chips for the states
+there are; rows between hairlines; tabs along the bottom with a pill behind the
+current icon; one add button. A download opens as a page of its own, using the same
+single column as the desktop pane.
+
+## Building blocks
+
+| Widget | For |
+| --- | --- |
+| `SBtn` | Buttons: `primary` (the gradient, once per screen), `solid`, `ghost` (outlined), `plain`, `danger`; `sm` or `md` |
+| `SIconBtn` | Icon buttons, always with a tooltip |
+| `Pill`, `StatusLabel` | A small rounded label; a download's state with a dot |
+| `stateWord`, `stateColor` | A download's state for a table cell |
+| `PageHeader`, `ActivePageHeader` | The top of a page |
+| `ThroughputStrip` | Total speed and its line |
+| `SortButton`, `KindFilterButton`, `StateChips` | Ordering and narrowing a list |
+| `NoMatches` | In place of a list a search or filter left empty |
+| `showSMenu` | A menu under the control that opened it |
+| `SSearchInput`, `SSegmented`, `SToggle`, `VoltSlider` | Inputs |
+| `VoltBar`, `ExtChip`, `ShinsokuLogo` | Progress, a file's kind, the mark |
+
+## Writing
+
+Sentence case everywhere. Say what happened and what to do next ("The download link
+expired", then "Get a new link"), not an error code. Menu items and buttons are
+verbs. Numbers sit in the mono font with their units.
+
+## Checking a screen
+
+Before a change to the UI goes in, look at it at 1240×800 and at 900×600 with the
+pane open, at phone width (360), and in light and dark: nothing overflows, nothing
+is cut off, text reads. The gallery in `docs/screenshots/` comes from
+`lib/main_screenshots.dart` (`tool/screenshots.ps1`) and is retaken when what it
+shows changes.

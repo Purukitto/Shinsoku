@@ -176,6 +176,12 @@ class CompletedDownload {
   final int avgSpeedBps;
   final DateTime completedAt;
 
+  /// The finished file's hash, once worked out, and whether it matched a
+  /// digest given when it was added (null when none was).
+  final String? checksum;
+  final String? checksumAlgo;
+  final bool? checksumVerified;
+
   const CompletedDownload({
     this.id = '',
     this.url = '',
@@ -186,5 +192,8 @@ class CompletedDownload {
     required this.totalBytes,
     required this.avgSpeedBps,
     required this.completedAt,
+    this.checksum,
+    this.checksumAlgo,
+    this.checksumVerified,
   });
 }

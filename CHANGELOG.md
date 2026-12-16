@@ -11,6 +11,57 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+### Added
+
+- **Search your downloads.** The search box at the top now works: type part of a
+  name, a site or a link, and the Downloading or Completed list shows only what
+  matches, whatever the case. **Ctrl+F** jumps to it on Windows and Linux, and **Esc**
+  clears it. On a phone, the search button at the top opens it, and back closes it.
+- **Sort either list.** Downloading can go by status (running first, as before),
+  newest or oldest first, name or size; Completed by newest or oldest first, name or
+  size. Shinsoku remembers the order you pick.
+- **Pause all** and **Resume all**, above the Downloading list. Pause all stops
+  everything, including downloads waiting their turn, so none starts in the slot
+  another leaves. Resume all carries on paused downloads and tries failed ones again,
+  except those whose link expired, which need a new link instead.
+- **Show one kind of file.** The Library in the sidebar lists the kinds of file you've
+  downloaded, with how many of each, and picking one shows only those under Completed.
+  On a phone, the filter button on Completed does the same.
+- **A download beside the list.** On Windows and Linux, clicking a download opens it in
+  a pane to the right of the list, with its progress, parts, details, checksum and
+  everything you can do with it, so the list stays in view. On a phone it still opens
+  a page of its own.
+- **By state.** The sidebar lists running, waiting, paused and failed downloads with
+  how many of each, and picking one shows only those. On a phone, chips above the list
+  do the same.
+- **A status bar** along the bottom of the window: how the downloads stand, whether the
+  browser extension is connected, off-peak hours and free space.
+- Completed shows each file's checksum, or **Verified** when it matched the one you
+  gave, and groups the list by day when it's in date order.
+
+### Changed
+
+- **A calmer, denser look.** One bar across the top holds the logo, search and **Add
+  URL**. Downloads are a table with column names and shaded rows instead of cards, and
+  each list opens with a line saying where things stand, such as "4 running at 67.4
+  MB/s · 1 paused". The accent gradient stays on the logo, the main button, moving
+  progress and the speed line; elsewhere colour only means something: amber for
+  waiting or attention, mint for done, red for failed. Nothing glows. Text uses the
+  system's own font (Segoe UI on Windows, Roboto on Android) with Space Grotesk for
+  headings, and the dimmest grey is lighter, so small text is easier to read.
+  Settings, dialogs, menus and the phone layout follow suit. On a phone, **Pause all**
+  and **Resume all** are in the ⋯ at the top of the list.
+
+### Fixed
+
+- The sidebar's Library and Storage showed made-up numbers. The Library now counts
+  your finished downloads, and Storage shows the free space on the drive downloads go
+  to, in amber when it's running low.
+- The Completed list didn't take in a download that finished while it was open.
+- A download paused at the moment its turn came to start could start anyway.
+
 ## [0.4.1] - 2026-12-14
 
 Version 0.4.0 was tagged but never released, because its Android build failed. Its
@@ -207,7 +258,8 @@ changes ship here.
 - Request headers attached to a download, including forwarded cookies, are stored in
   plain text in the app's data folder.
 
-[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Purukitto/Shinsoku/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/Purukitto/Shinsoku/compare/v0.3.0...v0.4.1
 [0.3.0]: https://github.com/Purukitto/Shinsoku/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Purukitto/Shinsoku/compare/v0.1.0...v0.2.1

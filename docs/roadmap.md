@@ -41,10 +41,10 @@ beyond that.
 | Downloads that need a login (basic auth) | Partial | Through a custom `Authorization` header |
 | Custom User-Agent | Partial | Through a custom header |
 | Checksums: MD5, SHA-1, SHA-256, compare with clipboard | Partial | MD5 and SHA-256, verified against a digest given at add time |
-| Start all, pause all, stop all | Not started | |
+| Start all, pause all, stop all | Done | **Pause all** and **Resume all** above the Downloading list |
 | Hidden download folder | Not started | *Android* |
 | Sort files into folders by type | Done | |
-| Search, sort and filter the list | Not started | The search box is a placeholder |
+| Search, sort and filter the list | Done | Search by name, site or link; sort either list; show one kind of finished file from the Library (a filter button on a phone) |
 
 ## Catching links
 

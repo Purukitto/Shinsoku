@@ -3,13 +3,14 @@ import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
 import '../../models/download_item.dart';
 
-Color _typeTint(SColors c, FileType type) => switch (type) {
+/// The colour a kind of file is drawn in: its extension's letters on the chip.
+Color typeTint(SColors c, FileType type) => switch (type) {
   FileType.video => c.accent,
   FileType.archive => c.accentEnd,
   FileType.app => c.accentStart,
   FileType.audio => c.mint,
-  FileType.image => c.mid,
-  FileType.doc => c.mid,
+  FileType.image => c.soft,
+  FileType.doc => c.soft,
   FileType.iso => c.accentStart,
   _ => c.mid,
 };
@@ -20,63 +21,42 @@ String _ext(String name) {
   return parts.last.toUpperCase().substring(0, parts.last.length.clamp(0, 4));
 }
 
+/// A file's extension in a small tile, tinted by its kind.
 class ExtChip extends StatelessWidget {
   const ExtChip({
     super.key,
     required this.name,
     required this.type,
-    this.size = 46,
+    this.size = 30,
     this.active = false,
-    this.radius = 12,
+    this.radius,
   });
 
   final String name;
   final FileType type;
   final double size;
+
+  /// Kept for callers; the chip no longer changes while downloading.
   final bool active;
-  final double radius;
+  final double? radius;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final tint = _typeTint(c, type);
-    return SizedBox(
+    return Container(
       width: size,
       height: size,
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: c.bg3,
-          borderRadius: BorderRadius.circular(radius),
-          border: Border.all(color: c.line),
-        ),
-        child: Stack(
-          children: [
-            // colored left edge — clipped to the chip's rounded corners
-            Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              child: Container(
-                width: 3,
-                decoration: BoxDecoration(
-                  gradient: active ? c.accentGradient : null,
-                  color: active ? null : tint.withValues(alpha: 0.75),
-                ),
-              ),
-            ),
-            Center(
-              child: Text(
-                _ext(name),
-                style: c.text.monoBase().copyWith(
-                  fontSize: size * 0.23,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.01,
-                ),
-              ),
-            ),
-          ],
-        ),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: c.bg2,
+        borderRadius: BorderRadius.circular(radius ?? size * 0.24),
+        border: Border.all(color: c.line),
+      ),
+      child: Text(
+        _ext(name),
+        style: c.text
+            .monoBase(color: typeTint(c, type))
+            .copyWith(fontSize: (size * 0.3).clamp(8.5, 14), fontWeight: FontWeight.w600),
       ),
     );
   }
