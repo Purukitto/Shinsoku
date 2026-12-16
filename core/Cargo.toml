@@ -1,6 +1,6 @@
 [package]
 name = "shinsoku_core"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 
 [lints.rust]
@@ -33,6 +33,9 @@ axum = { version = "0.7", default-features = false, features = ["http1", "json",
 url = "2"
 aes = "0.9"
 cbc = "0.2"
+# checking Shinsoku's own updates (update/); both already in the tree via rustls
+ring = "0.17"
+base64 = "0.22"
 
 # free space on the download drive (storage/space.rs)
 [target.'cfg(unix)'.dependencies]

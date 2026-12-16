@@ -97,6 +97,15 @@ pub fn pause_all(engine: &ShinsokuEngine) {
     engine.manager.pause_all();
 }
 
+/// Stop everything for a restart and save the list once every run has let
+/// go. Returns the downloads it stopped, for the next start to resume.
+pub async fn hold_for_restart(engine: &ShinsokuEngine) -> Vec<String> {
+    engine
+        .manager
+        .hold_for_restart(std::time::Duration::from_secs(8))
+        .await
+}
+
 /// Queue every paused download, and every failed one except those whose link
 /// expired; they start as slots free up.
 #[frb(sync)]
@@ -399,4 +408,100 @@ pub fn capture_status(engine: &ShinsokuEngine) -> CaptureStatus {
             captures: 0,
         },
     }
+}
+
+// ── Shinsoku's own updates ────────────────────────────────────────────────────
+
+/// A file of a release, and its SHA-256.
+pub struct UpdateFile {
+    pub name: String,
+    pub sha256: String,
+}
+
+/// A release's signed file list.
+pub struct UpdateManifest {
+    pub version: String,
+    pub files: Vec<UpdateFile>,
+}
+
+/// Whether this build can check updates (it carries the key releases are
+/// signed with).
+#[frb(sync)]
+pub fn update_signing_known() -> bool {
+    crate::update::public_key().is_some()
+}
+
+/// Fetch a release's `update.json` and its signature and check them; refused
+/// unless signed with Shinsoku's key and naming `version`.
+pub async fn fetch_update_manifest(
+    manifest_url: String,
+    signature_url: String,
+    version: String,
+) -> anyhow::Result<UpdateManifest> {
+    let m = crate::update::fetch_manifest(&build_client(), &manifest_url, &signature_url, &version)
+        .await?;
+    Ok(UpdateManifest {
+        version: m.version,
+        files: m
+            .files
+            .into_iter()
+            .map(|(name, sha256)| UpdateFile { name, sha256 })
+            .collect(),
+    })
+}
+
+/// How far an update's download has got.
+pub struct UpdateProgress {
+    pub received: u64,
+    /// 0 when the server doesn't say.
+    pub total: u64,
+}
+
+/// Download an update file to `dest`, kept only when its SHA-256 is
+/// `sha256`. The stream ends when it is in place, or with the reason it isn't.
+pub async fn download_update(
+    url: String,
+    dest: String,
+    sha256: String,
+    sink: StreamSink<UpdateProgress>,
+) -> anyhow::Result<()> {
+    crate::update::download(
+        &build_client(),
+        &url,
+        std::path::Path::new(&dest),
+        &sha256,
+        |received, total| {
+            let _ = sink.add(UpdateProgress { received, total });
+        },
+    )
+    .await
+}
+
+/// Unpack a downloaded update into `into`; returns the folder holding the app.
+pub async fn extract_update(archive: String, into: String) -> anyhow::Result<String> {
+    tokio::task::spawn_blocking(move || {
+        crate::update::extract(std::path::Path::new(&archive), std::path::Path::new(&into))
+            .map(|p| p.to_string_lossy().into_owned())
+    })
+    .await?
+}
+
+/// Put an unpacked update's files in place of the installed ones, waiting up
+/// to half a minute for the old copy to let go of them. Returns how many.
+pub async fn apply_update(from: String, to: String) -> anyhow::Result<u32> {
+    tokio::task::spawn_blocking(move || {
+        crate::update::apply(
+            std::path::Path::new(&from),
+            std::path::Path::new(&to),
+            std::time::Duration::from_secs(30),
+        )
+        .map(|n| n as u32)
+    })
+    .await?
+}
+
+/// Whether the app can write where it is installed.
+#[frb(sync)]
+pub fn install_dir_writable(dir: String) -> bool {
+    crate::update::writable(std::path::Path::new(&dir))
 }

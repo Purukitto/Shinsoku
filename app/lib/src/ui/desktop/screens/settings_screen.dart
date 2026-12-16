@@ -5,15 +5,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../models/format.dart';
 import '../../../models/off_peak.dart';
 import '../../../platform.dart';
 import '../../../providers/autostart_provider.dart';
 import '../../../providers/capture_provider.dart';
 import '../../../providers/downloads_provider.dart';
 import '../../../providers/settings_provider.dart';
+import '../../../providers/version_provider.dart';
 import '../../../rust/api.dart' as rust;
 import '../../../services/extension_installer.dart';
 import '../../../services/settings_service.dart';
+import '../../../services/version_service.dart';
+import '../../../store.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/text_styles.dart';
 import '../../widgets/s_btn.dart';
@@ -42,10 +46,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final cap = isDesktop ? ref.watch(captureProvider) : CaptureState.empty;
     final capStatus = cap.enabled ? ref.watch(captureStatusProvider).value : null;
     final autostart = ref.read(autostartServiceProvider).supported;
+    final u = ref.watch(updateProvider);
+    // Play updates its own build; an update waiting, or just put in, goes first
+    final updates = store == Store.play ? null : _updatesCard(u, s, set);
+    final updatesFirst = u.stage == UpdateStage.ready || u.newIn != null;
     return SizedBox(
       width: 760,
       child: Column(
         children: [
+          if (updatesFirst && updates != null) updates,
           _card(
             icon: Icons.bolt_rounded,
             title: 'Acceleration',
@@ -230,8 +239,147 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
             ],
           ),
+          if (!updatesFirst && updates != null) updates,
         ],
       ),
+    );
+  }
+
+  /// Where updating stands, the one thing to do about it, whether to fetch
+  /// new versions by themselves, and what changed.
+  Widget _updatesCard(UpdateState u, AppSettings s, SettingsNotifier set) {
+    final c = context.colors;
+    final update = ref.read(updateProvider.notifier);
+    final v = u.version;
+    final (String status, Color? tone) = switch (u.stage) {
+      UpdateStage.idle || UpdateStage.checking => ('Looking for a newer version…', null),
+      UpdateStage.upToDate => (
+        u.newIn != null
+            ? 'Updated to ${u.newIn} · up to date'
+            : 'Up to date${u.checkedAt == null ? '' : ' · checked ${timeAgo(u.checkedAt!)}'}',
+        c.mint,
+      ),
+      UpdateStage.available when u.canInstall => ('Version $v is out', c.accent),
+      UpdateStage.available => ('Version $v is out; get it from its release page', c.accent),
+      UpdateStage.downloading => (
+        'Downloading $v${u.progress == null ? '' : ' · ${fmtPctWhole(u.progress!)}'}',
+        null,
+      ),
+      UpdateStage.ready when Platform.isAndroid => ('Version $v is ready to install', c.accent),
+      UpdateStage.ready => ('Version $v is ready: it goes in when Shinsoku restarts', c.accent),
+      UpdateStage.failed => (u.error ?? 'Couldn’t check for updates', c.danger),
+    };
+    final Widget action = switch (u.stage) {
+      UpdateStage.available when u.canInstall => SBtn(
+        kind: BtnKind.primary,
+        size: BtnSize.sm,
+        icon: Icons.download_rounded,
+        onPressed: update.download,
+        child: Text('Download $v'),
+      ),
+      UpdateStage.available => SBtn(
+        size: BtnSize.sm,
+        icon: Icons.open_in_new_rounded,
+        onPressed: update.openPage,
+        child: const Text('Release page'),
+      ),
+      UpdateStage.ready => SBtn(
+        kind: BtnKind.primary,
+        size: BtnSize.sm,
+        icon: Platform.isAndroid ? Icons.install_mobile_rounded : Icons.restart_alt_rounded,
+        onPressed: Platform.isAndroid ? update.install : update.restartToUpdate,
+        child: Text(Platform.isAndroid ? 'Install' : 'Restart to update'),
+      ),
+      UpdateStage.downloading => const SizedBox.shrink(),
+      _ => SBtn(
+        size: BtnSize.sm,
+        icon: Icons.refresh_rounded,
+        disabled: u.stage == UpdateStage.checking,
+        onPressed: update.check,
+        child: const Text('Check now'),
+      ),
+    };
+    final notesFor = u.newIn ?? (u.stage == UpdateStage.ready ? v : null);
+    final bullets = notesFor == null || u.notes == null ? const <String>[] : noteBullets(u.notes!);
+    return _card(
+      icon: Icons.system_update_alt_rounded,
+      title: 'Updates',
+      children: [
+        _row(
+          'Shinsoku ${u.current ?? ''}',
+          desc: status,
+          descStyle: c.text.uiBase(color: tone ?? c.mid).copyWith(fontSize: 12.5),
+          child: action,
+        ),
+        if (u.stage == UpdateStage.downloading)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: u.progress,
+                minHeight: 4,
+                backgroundColor: c.bg3,
+                valueColor: AlwaysStoppedAnimation(c.accent),
+              ),
+            ),
+          ),
+        _row(
+          'Download updates by themselves',
+          desc: u.canInstall
+              ? 'Fetch a new version in the background, checked against Shinsoku’s signature. '
+                    'It goes in when you restart.'
+              : 'This copy can’t update itself, so a new version opens its release page.',
+          last: bullets.isEmpty,
+          child: SToggle(value: s.autoUpdate, onChanged: set.setAutoUpdate),
+        ),
+        if (bullets.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: c.line)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('What’s new in $notesFor', style: c.text.fieldLabel()),
+                const SizedBox(height: 8),
+                for (final b in bullets.take(8))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 7, right: 10),
+                          child: Container(
+                            width: 4,
+                            height: 4,
+                            decoration: BoxDecoration(color: c.mid, shape: BoxShape.circle),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            b,
+                            style: c.text
+                                .uiBase(color: c.soft)
+                                .copyWith(fontSize: 13, height: 1.45),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (bullets.length > 8 && u.pageUrl != null)
+                  SBtn(
+                    kind: BtnKind.plain,
+                    size: BtnSize.sm,
+                    onPressed: update.openPage,
+                    child: Text('And ${bullets.length - 8} more on the release page'),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 

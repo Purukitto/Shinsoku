@@ -118,6 +118,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setActiveSort(ActiveSort order) => _set(state.copyWith(activeSort: order));
 
   void setDoneSort(DoneSort order) => _set(state.copyWith(doneSort: order));
+
+  void setAutoUpdate(bool on) => _set(state.copyWith(autoUpdate: on));
 }
 
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);

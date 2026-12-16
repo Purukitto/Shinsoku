@@ -24,6 +24,10 @@ class TrayService with TrayListener implements ProgressSink {
   bool _initialized = false;
   String? _menuStatus;
 
+  /// "Restart to update to X", while a downloaded update waits.
+  String? _updateLabel;
+  VoidCallback? _onUpdate;
+
   Future<void> init() async {
     if (_initialized) return;
     _initialized = true;
@@ -39,6 +43,10 @@ class TrayService with TrayListener implements ProgressSink {
 
   Menu _menu() => Menu(
     items: [
+      if (_updateLabel != null) ...[
+        MenuItem(key: 'update', label: _updateLabel),
+        MenuItem.separator(),
+      ],
       if (_menuStatus != null) ...[
         MenuItem(label: _menuStatus, disabled: true),
         MenuItem.separator(),
@@ -77,6 +85,15 @@ class TrayService with TrayListener implements ProgressSink {
     trayManager.setContextMenu(_menu());
   }
 
+  /// Offers a downloaded update at the top of the menu; null takes it away.
+  void setUpdate(String? version, VoidCallback? onRestart) {
+    final label = version == null ? null : 'Restart to update to $version';
+    _onUpdate = onRestart;
+    if (!_initialized || label == _updateLabel) return;
+    _updateLabel = label;
+    trayManager.setContextMenu(_menu());
+  }
+
   /// Windows cuts hover text off at 127 characters.
   static String _clip(String name) => name.length <= 60 ? name : '${name.substring(0, 59)}…';
 
@@ -102,13 +119,17 @@ class TrayService with TrayListener implements ProgressSink {
     switch (menuItem.key) {
       case 'show':
         showFromTray();
+      case 'update':
+        _onUpdate?.call();
       case 'quit':
-        _quit();
+        quit();
     }
   }
 
-  Future<void> _quit() async {
-    await trayManager.destroy();
+  Future<void> quit() async {
+    if (_initialized) await trayManager.destroy();
     await windowManager.destroy();
+    // destroying the window ends the app on Windows; make sure everywhere
+    exit(0);
   }
 }

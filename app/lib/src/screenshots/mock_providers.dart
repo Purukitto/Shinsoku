@@ -122,6 +122,8 @@ class _MockSettings extends SettingsNotifier {
   void setActiveSort(ActiveSort order) => state = state.copyWith(activeSort: order);
   @override
   void setDoneSort(DoneSort order) => state = state.copyWith(doneSort: order);
+  @override
+  void setAutoUpdate(bool on) => state = state.copyWith(autoUpdate: on);
 }
 
 /// Startup entry kept in memory, never written to the system.

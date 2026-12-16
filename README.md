@@ -120,13 +120,28 @@ needs GTK 3, which every desktop has, and `libayatana-appindicator3` for the tra
 
 ### Updating
 
-Once per launch Shinsoku asks GitHub for this repository's latest published release.
-If it is newer than what is running, the version line at the foot of the sidebar turns
-into **Update available vX.Y.Z**, and on a phone an **Update** chip appears beside the
-logo; either opens the release page. Nothing downloads or installs itself. The Google
-Play build skips the check, since Play keeps it up to date.
+Shinsoku updates itself from this repository's releases. Soon after it starts, and
+every six hours, it asks GitHub for the latest published release. A newer one is
+downloaded in the background and checked before it is kept: each release carries
+`update.json`, its files' SHA-256 checksums signed with a key only the release workflow
+holds, and the app carries the public half. A list it didn't sign, one naming another
+version, or a file that doesn't match its checksum is refused.
 
-To update on Windows, quit Shinsoku, unzip the new release over the old folder or next
+On Windows and Linux the foot of the sidebar then says **Restart to update**, as does
+the tray menu. Restarting pauses your downloads, saving where each got to, puts the new
+files in place of the old ones and starts Shinsoku again, and the downloads carry on by
+themselves. On Android the **Install** chip at the top hands the new APK to Android's
+installer, which asks first; the first time, Android asks you to let Shinsoku install
+apps. **Settings → Updates** shows where it stands, with **Check now** and the notes of
+what changed; with **Download updates by themselves** off, nothing is fetched until you
+press **Update**.
+
+Updating in place needs the folder Shinsoku runs from to be one it can write to, such
+as `%LOCALAPPDATA%\Programs\Shinsoku` or anywhere in your home folder. Otherwise, and
+for a release made without the signing key, an update opens the release page instead.
+The Google Play build skips all this, since Play keeps it up to date.
+
+To update by hand on Windows, quit Shinsoku, unzip the new release over the old folder or next
 to it, and run the new `shinsoku.exe`. The download list, history and settings live
 in `%APPDATA%\io.shinsoku\shinsoku`, not beside the exe, so they carry over. On Linux
 they live in `~/.local/share/io.shinsoku.shinsoku`, so unpacking the new tarball in
@@ -227,8 +242,9 @@ refused rather than recorded forever.
 ## Privacy
 
 Shinsoku has no telemetry, no analytics and no account. It makes two kinds of network
-request: the downloads you ask for, and the update check — one `GET` to
-`api.github.com` per launch, carrying nothing but the User-Agent `Shinsoku-UpdateCheck`.
+request: the downloads you ask for, and updates — a `GET` to `api.github.com` soon
+after starting and every six hours, carrying nothing but the User-Agent
+`Shinsoku-UpdateCheck`, and when there is a newer release, its files from GitHub.
 Fonts are bundled.
 
 Five things are worth stating plainly:
@@ -373,12 +389,14 @@ a tick never rebuilds the whole screen.
 | `core/tests/download.rs` | Integration tests against a hermetic range server |
 | `app/lib/src/providers/downloads_provider.dart` | Where Rust state becomes UI state |
 | `app/lib/src/providers/settings_provider.dart` | Pushes engine-side settings, debounces the save |
-| `app/lib/src/services/version_service.dart` | The update check |
+| `core/src/update/` | Checking an update's signature, downloading and putting it in place |
+| `app/lib/src/services/version_service.dart` | Releases, and what an update leaves behind |
+| `app/lib/src/providers/version_provider.dart` | Where updating stands, and restarting into it |
 | `app/lib/src/ui/desktop/` | Shell, screens and the Add dialog |
 | `app/lib/main_screenshots.dart` | Mock-data harness behind the screenshots |
 | `app/lib/src/rust/`, `core/src/frb_generated.rs` | Generated bindings — never edited by hand |
 | `extension/shared/` | Extension source; `build.ps1` assembles `dist/` from it |
-| `tool/` | Versioning, release and screenshot scripts |
+| `tool/` | Versioning, release, update-key and screenshot scripts |
 
 Design decisions — engine-side persistence, the loopback capture server, how HLS
 progress reuses the byte fields — are recorded in [docs/decisions.md](docs/decisions.md).

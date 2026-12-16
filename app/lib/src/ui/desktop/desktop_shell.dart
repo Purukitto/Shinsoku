@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 import '../../models/format.dart';
 import '../../models/links.dart';
@@ -159,6 +158,28 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   Widget build(BuildContext context) {
     ref.listen(capturePairAskProvider, (_, next) {
       if (next case AsyncData(value: final ask?)) _askToPair(ask.browser, ask.code);
+    });
+    // a downloaded update waits at the top of the tray menu too
+    ref.listen(
+      updateProvider.select((u) => u.stage == UpdateStage.ready ? u.version : null),
+      (_, version) => TrayService.instance.setUpdate(
+        version,
+        version == null ? null : ref.read(updateProvider.notifier).restartToUpdate,
+      ),
+    );
+    ref.listen(updateProvider.select((u) => u.justUpdated), (_, just) {
+      if (!just) return;
+      final version = ref.read(updateProvider).newIn;
+      ref.read(updateProvider.notifier).ackJustUpdated();
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text('Shinsoku is now $version'),
+          action: SnackBarAction(
+            label: 'What’s new',
+            onPressed: () => _navigate(_DesktopView.settings),
+          ),
+        ),
+      );
     });
     final c = context.colors;
     // Watch only the derived count (not the whole list) so the shell doesn't
@@ -633,40 +654,67 @@ class _StorageCard extends ConsumerWidget {
 /// Under a gigabyte, or a twentieth of the drive, left.
 bool _lowSpace(int free, int total) => free < 1024 * 1024 * 1024 || free < total / 20;
 
-/// Bottom-of-sidebar version line; turns into an "Update available" prompt when a
-/// newer GitHub release is found. Own ConsumerWidget so the check doesn't rebuild
-/// the sidebar.
+/// The foot of the sidebar: the version running, or where an update stands,
+/// down to "Restart to update" once one is ready. Its own ConsumerWidget, so
+/// updating doesn't rebuild the sidebar.
 class _VersionFooter extends ConsumerWidget {
   const _VersionFooter();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final update = ref.watch(updateProvider).value;
-    if (update != null) {
+    final u = ref.watch(updateProvider);
+    final update = ref.read(updateProvider.notifier);
+    final prompt = switch (u.stage) {
+      UpdateStage.ready => (
+        Icons.restart_alt_rounded,
+        'Restart to update',
+        'v${u.version}',
+        update.restartToUpdate,
+      ),
+      UpdateStage.downloading => (
+        Icons.downloading_rounded,
+        'Downloading v${u.version}',
+        u.progress == null ? '' : fmtPctWhole(u.progress!),
+        null,
+      ),
+      UpdateStage.available when u.version != null => (
+        Icons.arrow_circle_up_rounded,
+        u.canInstall ? 'Update' : 'Update available',
+        'v${u.version}',
+        u.canInstall ? update.download : update.openPage,
+      ),
+      _ => null,
+    };
+    if (prompt case (final icon, final label, final trailing, final onTap)) {
       return Padding(
         padding: const EdgeInsets.only(top: 8),
-        child: GestureDetector(
-          onTap: () => launchUrl(Uri.parse(update.url), mode: LaunchMode.externalApplication),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: c.accentWash,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: c.accent.withValues(alpha: 0.3)),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.arrow_circle_up_rounded, size: 16, color: c.accent),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    'Update available',
-                    style: c.text.uiBase(weight: FontWeight.w500).copyWith(fontSize: 12.5),
+        child: Semantics(
+          button: onTap != null,
+          child: GestureDetector(
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: c.accentWash,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: c.accent.withValues(alpha: 0.3)),
+              ),
+              child: Row(
+                children: [
+                  Icon(icon, size: 16, color: c.accent),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: c.text.uiBase(weight: FontWeight.w500).copyWith(fontSize: 12.5),
+                    ),
                   ),
-                ),
-                Text('v${update.latest}', style: c.text.monoSm(color: c.accent)),
-              ],
+                  Text(trailing, style: c.text.monoSm(color: c.accent)),
+                ],
+              ),
             ),
           ),
         ),

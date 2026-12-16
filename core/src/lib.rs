@@ -12,3 +12,4 @@ pub mod engine;
 pub mod protocols;
 pub mod queue;
 pub mod storage;
+pub mod update;
