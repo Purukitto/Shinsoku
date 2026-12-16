@@ -165,6 +165,7 @@ jobs:
           | ``Shinsoku-Capture-$v-chromium.zip`` | Browser extension for Chrome, Edge and Brave. |
           | ``Shinsoku-Capture-$v-firefox.zip`` | Browser extension for Firefox, unpacked. |
           $xpi| ``SHA256SUMS.txt`` | Checksums for the files above. |
+          | ``update.json``, ``update.json.sig`` | What the app reads to update itself, and its signature. |
 
           On Windows and Linux the app adds the extension for you: **Settings → Capture →
           Add to** *your browser*. It pairs itself, with no code to paste.
@@ -405,3 +406,39 @@ jobs:
           sha256sum Shinsoku-*-linux-x64.tar.gz | sed 's/$/\r/' >> SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+
+      # The app updates itself from update.json: the version and each file's
+      # SHA-256, signed with the key in the UPDATE_SIGNING_KEY secret. Its public
+      # half, which the app checks with, is core/src/update/public_key.txt
+      # (tool/update-key.ps1 makes both). Last, since SHA256SUMS.txt is whole only
+      # once every job has added to it.
+      - name: Sign the update
+        working-directory: artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::warning::UPDATE_SIGNING_KEY is not set, so this release has no update.json: the app links to it instead of updating itself."
+            exit 0
+          fi
+          python3 - "$VERSION" <<'PY'
+          import json, sys
+          files = {}
+          for line in open('SHA256SUMS.txt', encoding='ascii'):
+              parts = line.split()
+              if len(parts) == 2:
+                  files[parts[1].lstrip('*')] = parts[0].lower()
+          with open('update.json', 'w') as out:
+              json.dump({'app': 'Shinsoku', 'version': sys.argv[1], 'files': files},
+                        out, indent=2, sort_keys=True)
+          PY
+          umask 077
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > key.pem
+          openssl pkeyutl -sign -inkey key.pem -rawin -in update.json -out update.json.sig
+          rm key.pem
+          # the key the app checks with has to be the one that signed
+          { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; base64 -d < ../core/src/update/public_key.txt; } > public.der
+          openssl pkeyutl -verify -pubin -keyform DER -inkey public.der -rawin -in update.json -sigfile update.json.sig
+          cat update.json
+          gh release upload "$TAG" update.json update.json.sig --clobber --repo "$GITHUB_REPOSITORY"
