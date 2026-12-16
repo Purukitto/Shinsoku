@@ -14,6 +14,7 @@ import '../providers/capture_provider.dart';
 import '../providers/downloads_provider.dart';
 import '../providers/settings_provider.dart';
 import '../rust/api.dart' as rust;
+import '../rust/engine/download.dart' as rd;
 import '../services/autostart_service.dart';
 import '../services/settings_service.dart';
 import 'mock_data.dart';
@@ -62,6 +63,7 @@ class _MockDownloads extends DownloadsNotifier {
     List<(String, String)> headers = const [],
     String? expectedChecksum,
     bool scheduled = false,
+    rd.SaveAs saveAs = const rd.SaveAs(),
   }) async {}
 
   @override
@@ -70,6 +72,7 @@ class _MockDownloads extends DownloadsNotifier {
     List<(String, String)> headers = const [],
     String? title,
     bool scheduled = false,
+    rd.SaveAs saveAs = const rd.SaveAs(),
   }) async {}
 
   @override
@@ -105,6 +108,8 @@ class _MockSettings extends SettingsNotifier {
   void setDownloadLimitMbps(int mbps) => state = state.copyWith(downloadLimitMbps: mbps);
   @override
   void setCategorize(bool on) => state = state.copyWith(categorize: on);
+  @override
+  void setNameConflict(rd.NameConflict rule) => state = state.copyWith(nameConflict: rule);
   @override
   void setClipboardMonitor(bool on) => state = state.copyWith(clipboardMonitor: on);
   @override
@@ -161,6 +166,16 @@ final List<Override> screenshotOverrides = <Override>[
     (ref, id) => Stream<DownloadItem?>.value(ref.watch(downloadItemProvider(id))),
   ),
   captureStatusProvider.overrideWith((ref) => Stream.value(mockCaptureStatus)),
+  // a made-up folder, so no capture shows this machine's own
+  downloadDirProvider.overrideWith((ref) async => r'D:\Downloads'),
+  destinationProvider.overrideWithValue(
+    ({required dir, required name, mimeType, required folderChosen}) async => rd.Destination(
+      folder: folderChosen ? dir : '$dir\\${_categoryOf(name)}',
+      filename: name,
+      taken: false,
+      freeName: name,
+    ),
+  ),
   // the sidebar's storage card, without asking the real drive
   diskSpaceProvider.overrideWith(
     (ref) => Stream.value(
@@ -170,3 +185,14 @@ final List<Override> screenshotOverrides = <Override>[
 ];
 
 const _gib = 1024 * 1024 * 1024;
+
+/// The category subfolder the engine would pick, for the common kinds.
+String _categoryOf(String name) => switch (name.split('.').last.toLowerCase()) {
+  'mp4' || 'mkv' || 'webm' || 'ts' => 'Videos',
+  'mp3' || 'flac' || 'm4a' => 'Music',
+  'jpg' || 'png' || 'webp' => 'Images',
+  'pdf' || 'docx' || 'epub' => 'Documents',
+  'exe' || 'msi' || 'iso' || 'apk' => 'Programs',
+  'zip' || '7z' || 'rar' => 'Compressed',
+  _ => 'Other',
+};

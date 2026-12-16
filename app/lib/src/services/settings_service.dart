@@ -6,9 +6,10 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/list_query.dart';
 import '../models/off_peak.dart';
+import '../rust/engine/download.dart' show NameConflict;
 
 /// User-tunable engine + app settings. Engine-applied values (connections,
-/// simultaneous, download limit, categorize, off-peak hours) are pushed into the Rust
+/// simultaneous, download limit, categorize, name rule, off-peak hours) are pushed into the Rust
 /// core on load and on change; the rest gate app-side behaviour (download folder,
 /// clipboard monitor, notifications, appearance, list order) or are stored for a
 /// feature not yet active (upload cap — there is no seeding/upload path in the engine
@@ -19,6 +20,7 @@ class AppSettings {
     this.maxSimultaneous = 3,
     this.downloadLimitMbps = 0,
     this.categorize = true,
+    this.nameConflict = NameConflict.rename,
     this.downloadDir = '',
     this.clipboardMonitor = true,
     this.notifyWhenDone = true,
@@ -40,6 +42,9 @@ class AppSettings {
   final int maxSimultaneous;
   final int downloadLimitMbps; // 0 = unlimited
   final bool categorize;
+
+  /// What a new download does when a file with its name is already there.
+  final NameConflict nameConflict;
 
   /// Where new downloads go; empty means the platform default (see
   /// `downloadDirProvider`).
@@ -83,6 +88,7 @@ class AppSettings {
     int? maxSimultaneous,
     int? downloadLimitMbps,
     bool? categorize,
+    NameConflict? nameConflict,
     String? downloadDir,
     bool? clipboardMonitor,
     bool? notifyWhenDone,
@@ -103,6 +109,7 @@ class AppSettings {
     maxSimultaneous: maxSimultaneous ?? this.maxSimultaneous,
     downloadLimitMbps: downloadLimitMbps ?? this.downloadLimitMbps,
     categorize: categorize ?? this.categorize,
+    nameConflict: nameConflict ?? this.nameConflict,
     downloadDir: downloadDir ?? this.downloadDir,
     clipboardMonitor: clipboardMonitor ?? this.clipboardMonitor,
     notifyWhenDone: notifyWhenDone ?? this.notifyWhenDone,
@@ -125,6 +132,7 @@ class AppSettings {
     'maxSimultaneous': maxSimultaneous,
     'downloadLimitMbps': downloadLimitMbps,
     'categorize': categorize,
+    'nameConflict': nameConflict.name,
     'downloadDir': downloadDir,
     'clipboardMonitor': clipboardMonitor,
     'notifyWhenDone': notifyWhenDone,
@@ -150,6 +158,7 @@ class AppSettings {
       maxSimultaneous: m['maxSimultaneous'] as int? ?? d.maxSimultaneous,
       downloadLimitMbps: m['downloadLimitMbps'] as int? ?? d.downloadLimitMbps,
       categorize: m['categorize'] as bool? ?? d.categorize,
+      nameConflict: NameConflict.values.asNameMap()[m['nameConflict']] ?? d.nameConflict,
       downloadDir: m['downloadDir'] as String? ?? d.downloadDir,
       clipboardMonitor: m['clipboardMonitor'] as bool? ?? d.clipboardMonitor,
       notifyWhenDone: m['notifyWhenDone'] as bool? ?? d.notifyWhenDone,

@@ -57,7 +57,7 @@ User-Agent the browser would have used, so links behind a login still work.
       <sub><b>Detail</b> — segment map, speed history and checksum</sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="docs/screenshots/add.png" alt="Add download dialog with custom headers and expected checksum" width="100%" /><br/>
+      <img src="docs/screenshots/add.png" alt="Add download dialog: the file's name and folder, custom headers and an expected checksum" width="100%" /><br/>
       <sub><b>Add</b> — URL probe, request headers and expected digest</sub>
     </td>
   </tr>
@@ -157,8 +157,10 @@ are offline or rate-limited, the sidebar just shows the current version.
 
 **Add** — or copy a link while **Clipboard monitor** is on and accept the banner, or
 on Android share a link to Shinsoku from any app — probes the URL for its name and
-size, then queues it. **Advanced** in the Add dialog takes extra request headers and an
-expected checksum. **Schedule for off-peak** holds the download until off-peak hours
+size, then queues it. The name it shows can be changed, and on Windows and Linux
+**Change** picks another folder for that download. When a file with the name is
+already there, the dialog asks whether to keep both or replace it. **Advanced** in the
+Add dialog takes extra request headers and an expected checksum. **Schedule for off-peak** holds the download until off-peak hours
 begin; it stops when they end and carries on the next time. A scheduled download's
 **Start now** runs it at once, and **Schedule** on the detail screen schedules one
 already in the list.
@@ -183,13 +185,13 @@ How the app looks, and the rules a new screen follows, are in
 | Download limit | One global speed cap shared by every download. 0 is unlimited. |
 | Off-peak hours | When scheduled downloads run (default 23:00–07:00 every day, wraps past midnight). Pick the days they begin on. |
 | Full speed off-peak | Lifts the download limit during off-peak hours. |
-| Categorize | Sorts finished files into `Videos`, `Images`, `Documents`, `Music`, `Programs`, `Compressed` or `Other`. |
+| Categorize | Sorts finished files into `Videos`, `Images`, `Documents`, `Music`, `Programs`, `Compressed` or `Other`. A folder picked in the Add dialog gets no subfolder. |
+| When a name is taken | Keep both (the new file saves as `file (1).ext`, the default), replace the old file once the new one finishes, or skip the download and keep the old file. |
 | Clipboard monitor | Offers to download a copied `http(s)` link; on Android, when you come back to Shinsoku. |
 | Browser integration | Starts the capture server the extension talks to. Off until you turn it on. |
 | Start with Windows | Opens Shinsoku in the tray when you sign in, so scheduled downloads run on their own. Off until you turn it on. |
 | Notifications | Says when a download finishes or fails. A finished file's notification has **Open** and **Show in folder**; downloads that end together share one. |
 
-A download whose name is already taken saves as `file (2).ext` rather than overwriting.
 Every finished file is hashed — SHA-256, or MD5 if that is what you gave as the
 expected digest (the two are told apart by length) — and with an expected digest the
 detail screen shows **VERIFIED** or **MISMATCH**.

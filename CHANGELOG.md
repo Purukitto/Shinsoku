@@ -11,6 +11,19 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- **Name a download, and pick its folder, before it starts.** The Add dialog shows the
+  file's name, ready to change, and the folder it will land in. On Windows and Linux,
+  **Change** saves that one download in any other folder, without a category
+  subfolder.
+- **When a name is taken**, in **Settings → Files**: keep both (the new file gets a
+  number, as before), replace the old file once the new one finishes, or skip the
+  download and keep the file already there. Downloads caught from the browser follow
+  it too. The Add dialog says when a file with the name is already there and asks
+  whether to keep both or replace it. A skipped download reads **Already there** in
+  Completed.
+
 ## [0.6.0] - 2026-12-16
 
 ### Added

@@ -40,6 +40,7 @@ class FinishNotice {
       return 'The link expired. Get a new one in Shinsoku to carry on from ${fmtPctWhole(one.progress)}.';
     }
     if (failed) return one.error == null ? 'Download failed' : 'Download failed · ${one.error}';
+    if (one.skipped) return 'Already there, so not downloaded again';
     return one.totalBytes > 0
         ? 'Download complete · ${fmtBytes(one.totalBytes)}'
         : 'Download complete';

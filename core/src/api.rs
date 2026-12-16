@@ -7,7 +7,9 @@ use std::sync::Mutex;
 use flutter_rust_bridge::frb;
 
 use crate::capture::CaptureHandle;
-use crate::engine::download::{classify, DownloadItem, DownloadProgress, ProbeResult};
+use crate::engine::download::{
+    classify, Destination, DownloadItem, DownloadProgress, NameConflict, ProbeResult, SaveAs,
+};
 use crate::engine::retry::{describe, within, RetryPolicy};
 use crate::frb_generated::StreamSink;
 use crate::protocols::http::{build_client, build_headers, probe};
@@ -40,7 +42,9 @@ pub fn create_engine(db_path: String) -> ShinsokuEngine {
 
 /// Queue a download, return its id; probe + start run on a background task.
 /// A `scheduled` download waits for off-peak hours (see [`set_off_peak`]).
+/// `save_as` holds a name, folder or name rule the user picked for it.
 #[frb(sync)]
+#[allow(clippy::too_many_arguments)]
 pub fn add_download(
     engine: &ShinsokuEngine,
     url: String,
@@ -49,14 +53,16 @@ pub fn add_download(
     headers: Vec<(String, String)>,
     expected_checksum: Option<String>,
     scheduled: bool,
+    save_as: SaveAs,
 ) -> String {
-    engine.manager.add(
+    engine.manager.add_as(
         url,
         dest_dir,
         connections,
         headers,
         expected_checksum,
         scheduled,
+        save_as,
     )
 }
 
@@ -70,10 +76,25 @@ pub fn add_stream(
     headers: Vec<(String, String)>,
     title: Option<String>,
     scheduled: bool,
+    save_as: SaveAs,
 ) -> String {
     engine
         .manager
-        .add_hls(url, dest_dir, headers, title, scheduled)
+        .add_hls_as(url, dest_dir, headers, title, scheduled, save_as)
+}
+
+/// Where a new download named `filename` would be saved from `dest_dir`, and
+/// whether the name is taken there. `folder_chosen` skips category subfolders.
+pub fn plan_destination(
+    engine: &ShinsokuEngine,
+    dest_dir: String,
+    filename: String,
+    mime_type: Option<String>,
+    folder_chosen: bool,
+) -> Destination {
+    engine
+        .manager
+        .destination(&dest_dir, &filename, mime_type.as_deref(), folder_chosen)
 }
 
 #[frb(sync)]
@@ -279,6 +300,12 @@ pub fn set_max_simultaneous(engine: &ShinsokuEngine, n: u8) {
 #[frb(sync)]
 pub fn set_categorize(engine: &ShinsokuEngine, on: bool) {
     engine.manager.set_categorize(on);
+}
+
+/// What a download does when its name is taken, unless it picked its own rule.
+#[frb(sync)]
+pub fn set_name_conflict(engine: &ShinsokuEngine, rule: NameConflict) {
+    engine.manager.set_name_conflict(rule);
 }
 
 /// Off-peak hours (minutes since local midnight; `start > end` wraps past

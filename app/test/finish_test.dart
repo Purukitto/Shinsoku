@@ -75,6 +75,11 @@ void main() {
       expect(n.body, 'The link expired. Get a new one in Shinsoku to carry on from 53%.');
     });
 
+    test('a skipped download says the file was already there', () {
+      final it = _item('a.zip', DownloadStatus.completed).copyWith(skipped: true);
+      expect(FinishNotice([it], failed: false).body, 'Already there, so not downloaded again');
+    });
+
     test('several are counted and named', () {
       final n = FinishNotice([
         for (final name in ['a', 'b', 'c']) _item(name, DownloadStatus.completed),

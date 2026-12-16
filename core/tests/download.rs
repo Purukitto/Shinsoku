@@ -15,7 +15,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 use shinsoku_core::capture;
-use shinsoku_core::engine::download::{DownloadItem, DownloadStatus};
+use shinsoku_core::engine::download::{DownloadItem, DownloadStatus, NameConflict, SaveAs};
 use shinsoku_core::engine::orchestrator::{fetch_plan, run_segments, Plan};
 use shinsoku_core::engine::retry::{describe, FetchError, Retry, RetryPolicy};
 use shinsoku_core::engine::throttle::RateLimiter;
@@ -1830,5 +1830,178 @@ async fn holding_for_a_restart_saves_where_each_download_stopped() {
     let it = saved.iter().find(|it| it.id == id).unwrap();
     assert_eq!(it.status, DownloadStatus::Paused);
     assert!(it.downloaded_bytes > 0 && it.downloaded_bytes < data.len() as u64);
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+// ── save as / name taken ────────────────────────────────────────────────────
+
+fn add_saved(manager: &QueueManager, addr: SocketAddr, dir: &Path, save: SaveAs) -> String {
+    manager.add_as(
+        format!("http://{addr}/blob.bin"),
+        dir.to_string_lossy().to_string(),
+        2,
+        vec![],
+        None,
+        false,
+        save,
+    )
+}
+
+/// A name and folder picked in the Add dialog are kept, with no category
+/// subfolder under the picked folder.
+#[tokio::test]
+async fn chosen_name_and_folder_are_kept() {
+    let data = Arc::new(make_data(120_000));
+    let addr = serve(data.clone()).await;
+    let manager = QueueManager::new();
+    manager.set_categorize(true);
+    let dir = tmp_dir("save_as");
+    let picked = dir.join("picked");
+    std::fs::create_dir_all(&picked).unwrap();
+    let id = add_saved(
+        &manager,
+        addr,
+        &dir,
+        SaveAs {
+            filename: Some("re:named?.bin".into()),
+            folder: Some(picked.to_string_lossy().to_string()),
+            on_conflict: None,
+        },
+    );
+    assert_eq!(wait_done(&manager, &id).await, DownloadStatus::Completed);
+    let it = manager.get(&id).unwrap();
+    assert_eq!(PathBuf::from(&it.dest_path), picked.join("re_named_.bin"));
+    assert_saved(&manager, &id, &data).await;
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+/// Write `old` where the next download of blob.bin lands.
+fn put_old_file(dir: &Path) -> PathBuf {
+    let path = dir.join("blob.bin");
+    std::fs::write(&path, b"old").unwrap();
+    path
+}
+
+#[tokio::test]
+async fn taken_name_keeps_both_by_default() {
+    let data = Arc::new(make_data(60_000));
+    let addr = serve(data.clone()).await;
+    let (manager, dir) = sched_manager("name_rename");
+    let old = put_old_file(&dir);
+    let id = add_saved(&manager, addr, &dir, SaveAs::default());
+    assert_eq!(wait_done(&manager, &id).await, DownloadStatus::Completed);
+    let it = manager.get(&id).unwrap();
+    assert_eq!(PathBuf::from(&it.dest_path), dir.join("blob (1).bin"));
+    assert_saved(&manager, &id, &data).await;
+    assert_eq!(std::fs::read(&old).unwrap(), b"old");
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+#[tokio::test]
+async fn overwrite_replaces_the_old_file() {
+    let data = Arc::new(make_data(60_000));
+    let addr = serve(data.clone()).await;
+    let (manager, dir) = sched_manager("name_overwrite");
+    manager.set_name_conflict(NameConflict::Overwrite);
+    let old = put_old_file(&dir);
+    let id = add_saved(&manager, addr, &dir, SaveAs::default());
+    assert_eq!(wait_done(&manager, &id).await, DownloadStatus::Completed);
+    assert_eq!(PathBuf::from(&manager.get(&id).unwrap().dest_path), old);
+    assert_saved(&manager, &id, &data).await;
+    assert!(!dir.join("blob (1).bin").exists());
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+/// Skipping finishes on the file already there and leaves it as it was.
+#[tokio::test]
+async fn skip_leaves_the_old_file() {
+    let data = Arc::new(make_data(60_000));
+    let addr = serve(data.clone()).await;
+    let (manager, dir) = sched_manager("name_skip");
+    manager.set_name_conflict(NameConflict::Skip);
+    let old = put_old_file(&dir);
+    let id = add_saved(&manager, addr, &dir, SaveAs::default());
+    assert_eq!(wait_done(&manager, &id).await, DownloadStatus::Completed);
+    let it = manager.get(&id).unwrap();
+    assert!(it.skipped);
+    assert_eq!(PathBuf::from(&it.dest_path), old);
+    assert_eq!((it.total_bytes, it.downloaded_bytes), (3, 3));
+    assert_eq!(std::fs::read(&old).unwrap(), b"old");
+    assert!(!temp_path(&old).exists());
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+/// A rule picked for one download wins over Settings.
+#[tokio::test]
+async fn a_download_picks_its_own_rule() {
+    let data = Arc::new(make_data(60_000));
+    let addr = serve(data.clone()).await;
+    let (manager, dir) = sched_manager("name_own_rule");
+    manager.set_name_conflict(NameConflict::Skip);
+    put_old_file(&dir);
+    let save = SaveAs {
+        on_conflict: Some(NameConflict::Rename),
+        ..SaveAs::default()
+    };
+    let id = add_saved(&manager, addr, &dir, save);
+    assert_eq!(wait_done(&manager, &id).await, DownloadStatus::Completed);
+    let it = manager.get(&id).unwrap();
+    assert!(!it.skipped);
+    assert_eq!(PathBuf::from(&it.dest_path), dir.join("blob (1).bin"));
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+#[test]
+fn destination_shows_the_folder_and_a_taken_name() {
+    let manager = QueueManager::new();
+    manager.set_categorize(true);
+    let dir = tmp_dir("destination");
+    let base = dir.to_string_lossy().to_string();
+
+    let free = manager.destination(&base, "clip.mp4", None, false);
+    assert_eq!(PathBuf::from(&free.folder), dir.join("Videos"));
+    assert!(!free.taken);
+    assert_eq!(free.free_name, "clip.mp4");
+
+    std::fs::create_dir_all(dir.join("Videos")).unwrap();
+    std::fs::write(dir.join("Videos").join("clip.mp4"), b"x").unwrap();
+    let taken = manager.destination(&base, "clip.mp4", None, false);
+    assert!(taken.taken);
+    assert_eq!(taken.free_name, "clip (1).mp4");
+
+    let picked = manager.destination(&base, "clip.mp4", None, true);
+    assert_eq!(PathBuf::from(&picked.folder), dir);
+    assert!(!picked.taken);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A stream saved under a chosen name keeps the extension its segments need.
+#[tokio::test]
+async fn stream_keeps_a_chosen_name() {
+    let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\nseg0.ts\n#EXT-X-ENDLIST\n";
+    let seg0 = make_data(30_000);
+    let mut routes = HashMap::new();
+    routes.insert("/playlist.m3u8".to_string(), playlist.as_bytes().to_vec());
+    routes.insert("/seg0.ts".to_string(), seg0.clone());
+    let addr = serve_map(routes, 0, &[]).await;
+    let manager = QueueManager::new();
+    manager.set_categorize(true);
+    let dir = tmp_dir("stream_name");
+    let id = manager.add_hls_as(
+        format!("http://{addr}/playlist.m3u8"),
+        "unused".to_string(),
+        vec![],
+        Some("Page title".into()),
+        false,
+        SaveAs {
+            filename: Some("My clip.mp4".into()),
+            folder: Some(dir.to_string_lossy().to_string()),
+            on_conflict: None,
+        },
+    );
+    assert_eq!(wait_done(&manager, &id).await, DownloadStatus::Completed);
+    let it = manager.get(&id).unwrap();
+    assert_eq!(PathBuf::from(&it.dest_path), dir.join("My clip.ts"));
+    assert!(tokio::fs::read(&it.dest_path).await.unwrap() == seg0);
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }

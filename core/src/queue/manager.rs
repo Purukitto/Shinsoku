@@ -17,7 +17,8 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::engine::download::{
-    classify, DownloadItem, DownloadKind, DownloadProgress, DownloadStatus,
+    classify, Destination, DownloadItem, DownloadKind, DownloadProgress, DownloadStatus,
+    NameConflict, SaveAs,
 };
 use crate::engine::orchestrator::{fetch_plan, run_segments};
 use crate::engine::retry::{describe, needs_new_link, within, Retry, RetryPolicy};
@@ -70,6 +71,8 @@ pub(crate) struct Shared {
     max_connections: AtomicU8,
     max_simultaneous: AtomicU8,
     categorize: AtomicBool,
+    /// [`NameConflict`] for downloads that don't pick their own.
+    name_conflict: AtomicU8,
     /// User-configured global download limit (bytes/s; 0 = unlimited). The rate
     /// actually pushed to `limiter` is derived from this and the off-peak window.
     speed_limit: AtomicU64,
@@ -143,6 +146,7 @@ impl QueueManager {
             max_connections: AtomicU8::new(8),
             max_simultaneous: AtomicU8::new(3),
             categorize: AtomicBool::new(true),
+            name_conflict: AtomicU8::new(NameConflict::Rename.as_u8()),
             speed_limit: AtomicU64::new(0),
             off_peak_full_speed: AtomicBool::new(false),
             off_peak_start_min: AtomicU16::new(0),
@@ -185,13 +189,40 @@ impl QueueManager {
         expected_checksum: Option<String>,
         scheduled: bool,
     ) -> String {
-        let id = Uuid::new_v4().to_string();
-        let filename = filename_from_url(&url);
+        self.add_as(
+            url,
+            dest_dir,
+            connections,
+            headers,
+            expected_checksum,
+            scheduled,
+            SaveAs::default(),
+        )
+    }
+
+    /// [`Self::add`], saved as the user picked: `save.folder` replaces
+    /// `dest_dir`, with no category subfolder.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_as(
+        &self,
+        url: String,
+        dest_dir: String,
+        connections: u8,
+        headers: Vec<(String, String)>,
+        expected_checksum: Option<String>,
+        scheduled: bool,
+        save: SaveAs,
+    ) -> String {
+        let chosen_name = save.filename.as_deref().and_then(clean_name);
+        let filename = chosen_name
+            .clone()
+            .unwrap_or_else(|| filename_from_url(&url));
+        let (dest_dir, folder_chosen) = chosen_folder(dest_dir, save.folder);
         let host = host_of(&url);
         // the Settings count is a default; the Add dialog may pick above it
         let conns = connections.clamp(1, MAX_CONNECTIONS);
-        let item = DownloadItem {
-            id: id.clone(),
+        self.insert(DownloadItem {
+            id: Uuid::new_v4().to_string(),
             url,
             filename: filename.clone(),
             dest_path: join_path(&dest_dir, &filename),
@@ -222,16 +253,11 @@ impl QueueManager {
             retry_count: 0,
             scheduled,
             link_expired: false,
-        };
-        {
-            let mut inner = self.shared.inner.write().unwrap();
-            inner.items.insert(id.clone(), item);
-            inner.order.insert(0, id.clone());
-        }
-        emit_item(&self.shared, &id);
-        schedule(&self.shared);
-        schedule_persist(&self.shared);
-        id
+            chosen_name,
+            folder_chosen,
+            on_conflict: save.on_conflict,
+            skipped: false,
+        })
     }
 
     /// Queue an HLS (M3U8) download. `url` is the playlist; the engine fetches it,
@@ -244,12 +270,31 @@ impl QueueManager {
         title: Option<String>,
         scheduled: bool,
     ) -> String {
-        let id = Uuid::new_v4().to_string();
-        let filename = hls_filename(&url, title.as_deref());
+        self.add_hls_as(url, dest_dir, headers, title, scheduled, SaveAs::default())
+    }
+
+    /// [`Self::add_hls`], saved as the user picked. A chosen name replaces
+    /// `title`; its extension still follows the stream's segments.
+    pub fn add_hls_as(
+        &self,
+        url: String,
+        dest_dir: String,
+        headers: Vec<(String, String)>,
+        title: Option<String>,
+        scheduled: bool,
+        save: SaveAs,
+    ) -> String {
+        let named = save
+            .filename
+            .as_deref()
+            .and_then(clean_name)
+            .map(|n| stream_stem(&n).to_string());
+        let filename = hls_filename(&url, named.as_deref().or(title.as_deref()));
+        let (dest_dir, folder_chosen) = chosen_folder(dest_dir, save.folder);
         let host = host_of(&url);
         let conns = self.shared.max_connections.load(Ordering::Relaxed).max(1);
-        let item = DownloadItem {
-            id: id.clone(),
+        self.insert(DownloadItem {
+            id: Uuid::new_v4().to_string(),
             url,
             filename: filename.clone(),
             dest_path: join_path(&dest_dir, &filename),
@@ -280,16 +325,50 @@ impl QueueManager {
             retry_count: 0,
             scheduled,
             link_expired: false,
-        };
+            chosen_name: None,
+            folder_chosen,
+            on_conflict: save.on_conflict,
+            skipped: false,
+        })
+    }
+
+    fn insert(&self, item: DownloadItem) -> String {
+        let id = item.id.clone();
         {
             let mut inner = self.shared.inner.write().unwrap();
-            inner.items.insert(id.clone(), item);
             inner.order.insert(0, id.clone());
+            inner.items.insert(id.clone(), item);
         }
         emit_item(&self.shared, &id);
         schedule(&self.shared);
         schedule_persist(&self.shared);
         id
+    }
+
+    /// Where a file named `filename` would be saved, and whether that name is
+    /// taken there. `folder_chosen` keeps it out of category subfolders.
+    pub fn destination(
+        &self,
+        dest_dir: &str,
+        filename: &str,
+        mime_type: Option<&str>,
+        folder_chosen: bool,
+    ) -> Destination {
+        let name = clean_name(filename).unwrap_or_else(|| "download".into());
+        let base = PathBuf::from(dest_dir);
+        let folder = if !folder_chosen && self.shared.categorize.load(Ordering::Relaxed) {
+            base.join(category_folder(&classify(&name, mime_type)))
+        } else {
+            base
+        };
+        let free_name = filename_of(&unique_path(&folder.join(&name)));
+        Destination {
+            folder: folder.to_string_lossy().to_string(),
+            // a file there, or another download's partial file
+            taken: free_name != name,
+            free_name,
+            filename: name,
+        }
     }
 
     pub fn pause(&self, id: &str) {
@@ -672,6 +751,13 @@ impl QueueManager {
 
     pub fn set_categorize(&self, on: bool) {
         self.shared.categorize.store(on, Ordering::Relaxed);
+    }
+
+    /// What downloads that don't pick their own do when their name is taken.
+    pub fn set_name_conflict(&self, rule: NameConflict) {
+        self.shared
+            .name_conflict
+            .store(rule.as_u8(), Ordering::Relaxed);
     }
 
     pub fn set_retry_policy(&self, policy: RetryPolicy) {
@@ -1075,16 +1161,20 @@ async fn run_download_inner(
                 within(stall, fetch_plan(&shared.http, &url, connections, &headers)).await?
             })
             .await?;
-        let filename = plan
-            .filename
-            .as_deref()
-            .map(sanitize_filename)
-            .filter(|n| !n.is_empty())
+        let rules = save_rules(shared, id);
+        let filename = rules
+            .chosen_name
+            .or_else(|| {
+                plan.filename
+                    .as_deref()
+                    .map(sanitize_filename)
+                    .filter(|n| !n.is_empty())
+            })
             .unwrap_or_else(|| filename_of(&dest));
         let ftype = classify(&filename, plan.mime_type.as_deref());
 
         // route into a category subfolder of the base dir when enabled
-        dest = if shared.categorize.load(Ordering::Relaxed) {
+        dest = if shared.categorize.load(Ordering::Relaxed) && !rules.folder_chosen {
             base.join(category_folder(&ftype)).join(&filename)
         } else {
             base.join(&filename)
@@ -1093,8 +1183,25 @@ async fn run_download_inner(
             let _ = tokio::fs::create_dir_all(parent).await;
         }
 
-        // don't clobber an existing file: file.ext → file (1).ext, …
-        dest = unique_path(&dest);
+        dest = match place(&dest, rules.on_conflict) {
+            Placement::Write(d) => d,
+            Placement::Skip(d) => {
+                let size = tokio::fs::metadata(&d).await.map(|m| m.len()).unwrap_or(0);
+                let mut inner = shared.inner.write().unwrap();
+                if let Some(it) = inner.items.get_mut(id) {
+                    it.total_bytes = size;
+                    it.downloaded_bytes = size;
+                    it.resumable = plan.resumable;
+                    it.mime_type = plan.mime_type.clone();
+                    it.segments = vec![];
+                    it.file_type = ftype;
+                    it.filename = filename_of(&d);
+                    it.dest_path = d.to_string_lossy().to_string();
+                    it.skipped = true;
+                }
+                return Ok(());
+            }
+        };
         temp = temp_path(&dest);
 
         {
@@ -1203,27 +1310,45 @@ async fn run_hls(
 
     let segment_total = media.segments.len() as u32;
 
-    // Resolve output path on the first run (correct extension, categorize, dedupe).
+    // Resolve output path on the first run (correct extension, categorize, name rule).
     let dest = if is_first {
+        let rules = save_rules(shared, id);
         let mut d = if media.init.is_some() {
             with_extension(&dest, "mp4")
         } else {
             dest
         };
-        if shared.categorize.load(Ordering::Relaxed) {
+        if shared.categorize.load(Ordering::Relaxed) && !rules.folder_chosen {
             d = root.join(category_folder("video")).join(filename_of(&d));
-            if let Some(parent) = d.parent() {
-                let _ = tokio::fs::create_dir_all(parent).await;
-            }
         }
-        d = unique_path(&d);
+        if let Some(parent) = d.parent() {
+            let _ = tokio::fs::create_dir_all(parent).await;
+        }
+        let (d, skip) = match place(&d, rules.on_conflict) {
+            Placement::Write(d) => (d, false),
+            Placement::Skip(d) => (d, true),
+        };
+        let size = if skip {
+            tokio::fs::metadata(&d).await.map(|m| m.len()).unwrap_or(0)
+        } else {
+            0
+        };
         {
             let mut inner = shared.inner.write().unwrap();
             if let Some(it) = inner.items.get_mut(id) {
                 it.dest_path = d.to_string_lossy().to_string();
                 it.filename = filename_of(&d);
                 it.segment_total = segment_total;
+                if skip {
+                    it.segment_done = segment_total;
+                    it.total_bytes = size;
+                    it.downloaded_bytes = size;
+                    it.skipped = true;
+                }
             }
+        }
+        if skip {
+            return Ok(());
         }
         emit_item(shared, id);
         d
@@ -1800,6 +1925,67 @@ fn with_extension(path: &Path, ext: &str) -> PathBuf {
     p
 }
 
+/// How a download is saved, read when it is planned.
+struct SaveRules {
+    chosen_name: Option<String>,
+    folder_chosen: bool,
+    on_conflict: NameConflict,
+}
+
+fn save_rules(shared: &Shared, id: &str) -> SaveRules {
+    let fallback = NameConflict::from_u8(shared.name_conflict.load(Ordering::Relaxed));
+    let inner = shared.inner.read().unwrap();
+    let it = inner.items.get(id);
+    SaveRules {
+        chosen_name: it.and_then(|it| it.chosen_name.clone()),
+        folder_chosen: it.is_some_and(|it| it.folder_chosen),
+        on_conflict: it.and_then(|it| it.on_conflict).unwrap_or(fallback),
+    }
+}
+
+/// Where a planned download goes, or the file already there that it skips for.
+enum Placement {
+    Write(PathBuf),
+    Skip(PathBuf),
+}
+
+/// Apply `rule` when `dest` is taken. Another download's partial file is never
+/// shared, so replacing then keeps both instead.
+fn place(dest: &Path, rule: NameConflict) -> Placement {
+    match rule {
+        NameConflict::Skip if dest.is_file() => Placement::Skip(dest.to_path_buf()),
+        NameConflict::Overwrite if !dest.is_dir() && !temp_path(dest).exists() => {
+            Placement::Write(dest.to_path_buf())
+        }
+        _ => Placement::Write(unique_path(dest)),
+    }
+}
+
+/// A name the user typed, safe to save under; `None` when nothing usable is left.
+fn clean_name(s: &str) -> Option<String> {
+    let n = sanitize_filename(s);
+    // Windows drops trailing dots and spaces, so "." and ".." end up empty
+    let n = n.trim_end_matches(['.', ' ']);
+    (!n.is_empty()).then(|| n.to_string())
+}
+
+/// `name` without an extension a stream's own replaces.
+fn stream_stem(name: &str) -> &str {
+    let lower = name.to_ascii_lowercase();
+    [".ts", ".mp4", ".m3u8"]
+        .iter()
+        .find(|e| lower.ends_with(*e) && lower.len() > e.len())
+        .map_or(name, |e| &name[..name.len() - e.len()])
+}
+
+/// A folder picked for one download, else the default one.
+fn chosen_folder(dest_dir: String, folder: Option<String>) -> (String, bool) {
+    match folder.filter(|f| !f.trim().is_empty()) {
+        Some(f) => (f, true),
+        None => (dest_dir, false),
+    }
+}
+
 /// First free path for `dest`, appending ` (n)` before the extension. Also
 /// avoids names whose temp file is already in flight.
 fn unique_path(dest: &Path) -> PathBuf {
@@ -1865,7 +2051,23 @@ fn join_path(dir: &str, name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{same_file_key, window_open, EVERY_DAY};
+    use super::{clean_name, same_file_key, stream_stem, window_open, EVERY_DAY};
+
+    #[test]
+    fn typed_names_are_made_safe() {
+        assert_eq!(clean_name(" a/b:c.txt ").as_deref(), Some("a_b_c.txt"));
+        assert_eq!(clean_name("notes. ").as_deref(), Some("notes"));
+        assert_eq!(clean_name(".."), None);
+        assert_eq!(clean_name("   "), None);
+    }
+
+    #[test]
+    fn stream_names_lose_their_extension() {
+        assert_eq!(stream_stem("clip.MP4"), "clip");
+        assert_eq!(stream_stem("clip.ts"), "clip");
+        assert_eq!(stream_stem("clip.mkv"), "clip.mkv");
+        assert_eq!(stream_stem(".ts"), ".ts");
+    }
 
     #[test]
     fn same_file_key_ignores_copy_number_case_and_escapes() {

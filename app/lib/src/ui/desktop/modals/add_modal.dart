@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +16,7 @@ import '../../widgets/bolt_icon.dart';
 import '../../widgets/ext_chip.dart';
 import '../../widgets/s_btn.dart';
 import '../../widgets/s_toggle.dart';
+import '../../widgets/segmented_control.dart';
 import '../../widgets/volt_slider.dart';
 import '../../widgets/pill.dart';
 
@@ -55,6 +57,7 @@ class AddDownloadModal extends ConsumerStatefulWidget {
     required List<(String, String)> headers,
     String? expectedChecksum,
     required bool scheduled,
+    required rd.SaveAs saveAs,
   })
   onStart;
 
@@ -64,6 +67,7 @@ class AddDownloadModal extends ConsumerStatefulWidget {
     required List<(String, String)> headers,
     String? title,
     required bool scheduled,
+    required rd.SaveAs saveAs,
   })
   onStartStream;
   final bool fromClipboard;
@@ -87,6 +91,18 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
   final List<(TextEditingController, TextEditingController)> _headers = [];
   final _checksumCtrl = TextEditingController();
 
+  // where it's saved: its name, a folder picked for it (else the default), and
+  // what happens when the name is taken there
+  final _nameCtrl = TextEditingController();
+  String _plannedName = '';
+  String? _folder;
+  rd.Destination? _dest;
+  late rd.NameConflict _rule = ref.read(settingsProvider).nameConflict == rd.NameConflict.overwrite
+      ? rd.NameConflict.overwrite
+      : rd.NameConflict.rename;
+  Timer? _destDebounce;
+  int _destAsk = 0;
+
   Timer? _debounce;
   rd.ProbeResult? _probe;
   bool _probing = false;
@@ -103,6 +119,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
       _prefillFromClipboard();
     }
     _ctrl.addListener(_onChanged);
+    _nameCtrl.addListener(_onNameChanged);
   }
 
   Future<void> _prefillFromClipboard() async {
@@ -116,7 +133,9 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _destDebounce?.cancel();
     _ctrl.dispose();
+    _nameCtrl.dispose();
     _checksumCtrl.dispose();
     for (final h in _headers) {
       h.$1.dispose();
@@ -315,7 +334,11 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
         _probe = res;
         _probedUrl = url;
         _probing = false;
+        _dest = null;
+        _plannedName = res.filename; // looked up just below, not again on the change
+        _nameCtrl.text = res.filename;
       });
+      _planDest();
     } catch (_) {
       if (!mounted || _ctrl.text.trim() != url) return;
       setState(() {
@@ -324,6 +347,178 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
         _probing = false;
       });
     }
+  }
+
+  void _onNameChanged() {
+    if (_nameCtrl.text == _plannedName) return; // the cursor moved
+    _destDebounce?.cancel();
+    _destDebounce = Timer(const Duration(milliseconds: 250), _planDest);
+  }
+
+  /// The name to save under: what's typed, else the link's own.
+  String get _name {
+    final typed = _nameCtrl.text.trim();
+    return typed.isEmpty ? (_probe?.filename ?? '') : typed;
+  }
+
+  /// Look up the folder it lands in and whether the name is free there.
+  Future<void> _planDest() async {
+    final probe = _probe;
+    if (probe == null) return;
+    final ask = ++_destAsk;
+    _plannedName = _nameCtrl.text;
+    final folder = _folder;
+    try {
+      final String dir = folder ?? await ref.read(downloadDirProvider.future);
+      final d = await ref.read(destinationProvider)(
+        dir: dir,
+        name: _name,
+        mimeType: probe.mimeType,
+        folderChosen: folder != null,
+      );
+      if (mounted && ask == _destAsk) setState(() => _dest = d);
+    } catch (_) {
+      if (mounted && ask == _destAsk) setState(() => _dest = null);
+    }
+  }
+
+  Future<void> _pickFolder() async {
+    final path = await FileSelectorPlatform.instance.getDirectoryPathWithOptions(
+      FileDialogOptions(
+        initialDirectory: _dest?.folder ?? _folder,
+        confirmButtonText: 'Save here',
+        canCreateDirectories: true,
+      ),
+    );
+    if (path == null || path.isEmpty || !mounted) return;
+    _setFolder(path);
+  }
+
+  void _setFolder(String? path) {
+    setState(() => _folder = path);
+    _planDest();
+  }
+
+  rd.SaveAs _saveAs(rd.ProbeResult probe) {
+    final name = _nameCtrl.text.trim();
+    return rd.SaveAs(
+      filename: name.isEmpty || name == probe.filename ? null : name,
+      folder: _folder,
+      // the choice shown here; otherwise Settings decides
+      onConflict: _dest?.taken == true ? _rule : null,
+    );
+  }
+
+  Widget _nameField() {
+    final c = context.colors;
+    return Container(
+      height: 34,
+      alignment: Alignment.centerLeft,
+      decoration: BoxDecoration(
+        color: c.input,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: c.line),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: TextField(
+        controller: _nameCtrl,
+        style: c.text.uiBase(weight: FontWeight.w500),
+        decoration: InputDecoration(
+          hintText: 'File name',
+          hintStyle: c.text.uiBase(color: c.low),
+          border: InputBorder.none,
+          isDense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+    );
+  }
+
+  /// The folder it lands in; on desktop any other folder can be picked.
+  Widget _folderRow() {
+    final c = context.colors;
+    final folder = _dest?.folder ?? _folder ?? '';
+    return Row(
+      children: [
+        Icon(Icons.folder_outlined, size: 15, color: c.low),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            folder.isEmpty ? '…' : folder,
+            style: c.text.monoSm(color: c.mid),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (isDesktop) ...[
+          if (_folder != null) ...[
+            const SizedBox(width: 6),
+            SBtn(
+              kind: BtnKind.plain,
+              size: BtnSize.sm,
+              onPressed: () => _setFolder(null),
+              child: const Text('Use default'),
+            ),
+          ],
+          const SizedBox(width: 6),
+          SBtn(size: BtnSize.sm, onPressed: _pickFolder, child: const Text('Change')),
+        ],
+      ],
+    );
+  }
+
+  /// When a file with this name is already there: keep both, or replace it.
+  Widget _takenNotice(rd.Destination dest) {
+    final c = context.colors;
+    final message = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.info_outline_rounded, size: 15, color: c.amber),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            'A file with this name is already there',
+            style: c.text.uiBase(color: c.amber).copyWith(fontSize: 13),
+          ),
+        ),
+      ],
+    );
+    final choice = SSegmented<rd.NameConflict>(
+      options: const [
+        SOption(value: rd.NameConflict.rename, label: 'Keep both'),
+        SOption(value: rd.NameConflict.overwrite, label: 'Replace'),
+      ],
+      value: _rule,
+      onChanged: (v) => setState(() => _rule = v),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // side by side where there's room, so the dialog stays short
+          if (isCompact(context)) ...[
+            message,
+            const SizedBox(height: 10),
+            choice,
+          ] else
+            Row(
+              children: [
+                Expanded(child: message),
+                const SizedBox(width: 12),
+                choice,
+              ],
+            ),
+          const SizedBox(height: 6),
+          Text(
+            _rule == rd.NameConflict.overwrite
+                ? 'Replaces it once this one finishes'
+                : 'Saves this one as ${dest.freeName}',
+            style: c.text.monoSm(color: c.low).copyWith(fontSize: 11),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -438,62 +633,72 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: c.line),
                         ),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            ExtChip(
-                              name: probe.filename,
-                              type: _ftype(probe.fileType),
-                              size: 46,
-                              active: true,
-                            ),
-                            const SizedBox(width: 13),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    probe.filename,
-                                    style: c.text.uiMd().copyWith(fontWeight: FontWeight.w500),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    _isHls
-                                        ? '${_kindLabel(_ftype(probe.fileType))} · HLS stream · highest quality'
-                                        : '${_kindLabel(_ftype(probe.fileType))} · '
-                                              '${probe.totalBytes > BigInt.zero ? fmtBytes(probe.totalBytes.toInt()) : "unknown size"}',
-                                    style: c.text.monoSm(),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (_isHls)
-                              Pill(
-                                tone: PillTone.volt,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: const [
-                                    Icon(Icons.playlist_play_rounded, size: 12),
-                                    SizedBox(width: 5),
-                                    Text('Stream'),
-                                  ],
+                            Row(
+                              children: [
+                                ExtChip(
+                                  name: probe.filename,
+                                  type: _ftype(probe.fileType),
+                                  size: 46,
+                                  active: true,
                                 ),
-                              )
-                            else if (probe.resumable)
-                              Pill(
-                                tone: PillTone.mint,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: const [
-                                    Icon(Icons.check_rounded, size: 11),
-                                    SizedBox(width: 5),
-                                    Text('Resumable'),
-                                  ],
+                                const SizedBox(width: 13),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      // on a phone it gets a line of its own, below
+                                      if (!compact) ...[_nameField(), const SizedBox(height: 5)],
+                                      Text(
+                                        _isHls
+                                            ? '${_kindLabel(_ftype(probe.fileType))} · HLS stream · highest quality'
+                                            : '${_kindLabel(_ftype(probe.fileType))} · '
+                                                  '${probe.totalBytes > BigInt.zero ? fmtBytes(probe.totalBytes.toInt()) : "unknown size"}',
+                                        style: c.text.monoSm(),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
+                                if (_isHls || probe.resumable) const SizedBox(width: 10),
+                                if (_isHls)
+                                  Pill(
+                                    tone: PillTone.volt,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: const [
+                                        Icon(Icons.playlist_play_rounded, size: 12),
+                                        SizedBox(width: 5),
+                                        Text('Stream'),
+                                      ],
+                                    ),
+                                  )
+                                else if (probe.resumable)
+                                  Pill(
+                                    tone: PillTone.mint,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: const [
+                                        Icon(Icons.check_rounded, size: 11),
+                                        SizedBox(width: 5),
+                                        Text('Resumable'),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (compact) ...[const SizedBox(height: 12), _nameField()],
+                            Container(
+                              height: 1,
+                              color: c.line,
+                              margin: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                            _folderRow(),
                           ],
                         ),
                       ),
+                      if (_dest case final dest? when dest.taken) _takenNotice(dest),
                     ] else ...[
                       Container(
                         height: 78,
@@ -568,6 +773,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                                         headers: _collectHeaders(),
                                         title: null,
                                         scheduled: _scheduled,
+                                        saveAs: _saveAs(probe),
                                       );
                                     } else {
                                       final cs = _checksumCtrl.text.trim();
@@ -577,6 +783,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                                         headers: _collectHeaders(),
                                         expectedChecksum: cs.isEmpty ? null : cs,
                                         scheduled: _scheduled,
+                                        saveAs: _saveAs(probe),
                                       );
                                     }
                                     Navigator.pop(context);

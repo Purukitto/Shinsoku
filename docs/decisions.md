@@ -242,6 +242,19 @@ scope unless added later.
   `Download/Shinsoku` for now: the engine writes by path, and the system folder
   picker hands back a document URI, so a choice there means mapping that URI to a
   path the app may write, which only works inside shared folders such as Download.
+- **A download's own name and folder, and a name already taken** — in the engine, on
+  the item: `chosen_name` beats the name the server suggests when the download is
+  planned, `folder_chosen` keeps a folder picked in the Add dialog free of category
+  subfolders, and `on_conflict` holds a rule picked there (`None` follows Settings,
+  read when the download is planned, so captured downloads follow it too). The Add
+  dialog asks the engine (`plan_destination`) where the file would land, so the folder
+  it shows and its "already there" notice use the engine's own category and naming
+  rules. Keep both is the old ` (n)` numbering. Replace writes to the usual partial
+  file and renames it over the old one, so the old file stays until the new one is
+  whole; when another download's partial file has that name, it keeps both instead,
+  since two downloads can't share one. Skip finishes the download, unread, on the file
+  already there, marked `skipped`, rather than failing it: retrying would only skip
+  again, and the file the user wanted is there.
 - **CI/CD** — GitHub Actions. `ci.yml`: version check (Ubuntu), Rust fmt, clippy and
   tests (Ubuntu), Flutter format check, analyze and tests (Windows), a Linux build
   that launches under Xvfb (Ubuntu), and debug APKs of both Android flavors, checking
