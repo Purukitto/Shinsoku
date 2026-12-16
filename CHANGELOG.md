@@ -11,6 +11,16 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- **Download links that always get the newest version.** Each release also carries the
+  Windows zip, the Android APK for almost every phone and the Linux tarball under names
+  without the version: `Shinsoku-windows-x64.zip`, `Shinsoku-android-arm64-v8a.apk`
+  and `Shinsoku-linux-x64.tar.gz`. A link to
+  `https://github.com/Purukitto/Shinsoku/releases/latest/download/` and one of those
+  names keeps working from one release to the next. The versioned files stay as they
+  were, and the app keeps updating itself from them.
+
 ## [0.7.0] - 2026-12-17
 
 ### Added
