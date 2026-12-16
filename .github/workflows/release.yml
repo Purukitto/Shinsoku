@@ -4,6 +4,13 @@ name: Release
 # extensions and opens a draft GitHub Release, then adds the Android APKs and the
 # Linux tarball to it and keeps the Google Play bundle as a workflow artifact.
 # Publishing the draft is what makes the in-app update check see it.
+#
+# Every file is named for its version. The Windows zip, the arm64 APK and the
+# Linux tarball also go up as a copy without it (Shinsoku-windows-x64.zip,
+# Shinsoku-android-arm64-v8a.apk, Shinsoku-linux-x64.tar.gz), since
+# /releases/latest/download/ only resolves a name: a link to one of those always
+# gets the newest build. SHA256SUMS.txt lists the copies too; update.json, and so
+# the app's own updates, keeps to the versioned names.
 on:
   push:
     tags: ['v*']
@@ -119,6 +126,8 @@ jobs:
           Copy-Item README.md, LICENSE, CHANGELOG.md "artifacts/$name/"
           Compress-Archive -Path "artifacts/$name" -DestinationPath "artifacts/$name.zip"
           Remove-Item "artifacts/$name" -Recurse -Force
+          # the same zip under the name that stays put (see the top of this file)
+          Copy-Item "artifacts/$name.zip" 'artifacts/Shinsoku-windows-x64.zip'
 
       - name: Package browser extensions
         shell: pwsh
@@ -164,7 +173,8 @@ jobs:
           | ``Shinsoku-$v-linux-x64.tar.gz`` | The Linux app. Unpack anywhere and run ``shinsoku``. |
           | ``Shinsoku-Capture-$v-chromium.zip`` | Browser extension for Chrome, Edge and Brave. |
           | ``Shinsoku-Capture-$v-firefox.zip`` | Browser extension for Firefox, unpacked. |
-          $xpi| ``SHA256SUMS.txt`` | Checksums for the files above. |
+          $xpi| ``Shinsoku-windows-x64.zip``, ``Shinsoku-android-arm64-v8a.apk``, ``Shinsoku-linux-x64.tar.gz`` | The same three apps under names that stay put, for links that always want the newest. |
+          | ``SHA256SUMS.txt`` | Checksums for the files above. |
           | ``update.json``, ``update.json.sig`` | What the app reads to update itself, and its signature. |
 
           On Windows and Linux the app adds the extension for you: **Settings → Capture →
@@ -292,6 +302,8 @@ jobs:
               "../artifacts/Shinsoku-$VERSION-android-$abi.apk"
           done
           cp build/app/outputs/bundle/playRelease/app-play-release.aab "../artifacts/Shinsoku-$VERSION-play.aab"
+          # the APK for almost every phone, under the name that stays put
+          cp "../artifacts/Shinsoku-$VERSION-android-arm64-v8a.apk" ../artifacts/Shinsoku-android-arm64-v8a.apk
           ls -l ../artifacts
 
       # The bundle is for uploading to Google Play by hand, not for people to install.
@@ -309,9 +321,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "$TAG" Shinsoku-*-android-*.apk --clobber --repo "$GITHUB_REPOSITORY"
+          # Shinsoku-*-android-*.apk is the versioned three; the stable copy is named on its own
+          gh release upload "$TAG" Shinsoku-*-android-*.apk Shinsoku-android-arm64-v8a.apk --clobber --repo "$GITHUB_REPOSITORY"
           gh release download "$TAG" --pattern SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
-          sha256sum Shinsoku-*-android-*.apk | sed 's/$/\r/' >> SHA256SUMS.txt
+          sha256sum Shinsoku-*-android-*.apk Shinsoku-android-arm64-v8a.apk | sed 's/$/\r/' >> SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
 
@@ -394,6 +407,8 @@ jobs:
           cp ../README.md ../LICENSE ../CHANGELOG.md "../artifacts/$name/"
           tar -C ../artifacts -czf "../artifacts/$name.tar.gz" "$name"
           rm -r "../artifacts/$name"
+          # the same tarball under the name that stays put
+          cp "../artifacts/$name.tar.gz" ../artifacts/Shinsoku-linux-x64.tar.gz
           ls -l ../artifacts
 
       - name: Add to the draft release
@@ -401,9 +416,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "$TAG" Shinsoku-*-linux-x64.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
+          # Shinsoku-*-linux-x64.tar.gz is the versioned one; the stable copy is named on its own
+          gh release upload "$TAG" Shinsoku-*-linux-x64.tar.gz Shinsoku-linux-x64.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
           gh release download "$TAG" --pattern SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
-          sha256sum Shinsoku-*-linux-x64.tar.gz | sed 's/$/\r/' >> SHA256SUMS.txt
+          sha256sum Shinsoku-*-linux-x64.tar.gz Shinsoku-linux-x64.tar.gz | sed 's/$/\r/' >> SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
 
@@ -422,13 +438,17 @@ jobs:
             echo "::warning::UPDATE_SIGNING_KEY is not set, so this release has no update.json: the app links to it instead of updating itself."
             exit 0
           fi
+          # Only the files named for this version: the copies under names that stay
+          # put are the same bytes, and the app asks for the versioned name.
           python3 - "$VERSION" <<'PY'
           import json, sys
           files = {}
           for line in open('SHA256SUMS.txt', encoding='ascii'):
               parts = line.split()
               if len(parts) == 2:
-                  files[parts[1].lstrip('*')] = parts[0].lower()
+                  name = parts[1].lstrip('*')
+                  if f'-{sys.argv[1]}-' in name:
+                      files[name] = parts[0].lower()
           with open('update.json', 'w') as out:
               json.dump({'app': 'Shinsoku', 'version': sys.argv[1], 'files': files},
                         out, indent=2, sort_keys=True)

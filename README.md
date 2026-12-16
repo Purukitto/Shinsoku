@@ -97,7 +97,13 @@ Grab the build from the [latest release](https://github.com/Purukitto/Shinsoku/r
 | `Shinsoku-Capture-x.y.z-chromium.zip` | Browser extension for Chrome, Edge and Brave. |
 | `Shinsoku-Capture-x.y.z-firefox.zip` | Browser extension for Firefox, unpacked. |
 | `Shinsoku-Capture-x.y.z-firefox.xpi` | Browser extension for Firefox and Zen, signed, in releases that carry it. Open it in the browser to add it. |
+| `Shinsoku-windows-x64.zip`, `Shinsoku-android-arm64-v8a.apk`, `Shinsoku-linux-x64.tar.gz` | The same three apps under names without the version, in releases after 0.7.0, for links that always want the newest. |
 | `SHA256SUMS.txt` | Checksums for all of the above. |
+
+A link to `https://github.com/Purukitto/Shinsoku/releases/latest/download/` followed by
+one of those names, such as
+[`Shinsoku-windows-x64.zip`](https://github.com/Purukitto/Shinsoku/releases/latest/download/Shinsoku-windows-x64.zip),
+always fetches the newest build.
 
 Windows 10 or 11, x64. Like any Flutter desktop app it needs the Microsoft Visual C++
 runtime, which almost every machine already has; if `shinsoku.exe` complains about a
