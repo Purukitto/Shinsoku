@@ -1733,3 +1733,102 @@ async fn resume_all_retries_failures_but_not_expired_links() {
     assert_eq!(still.error, gone.error);
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
+
+// ── Shinsoku's own updates ──────────────────────────────────────────────────
+
+fn sha256_hex(data: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_update_is_kept_only_when_its_checksum_matches() {
+    let data = Arc::new(make_data(300_000));
+    let addr = serve(data.clone()).await;
+    let dir = tmp_dir("update_dl");
+    let url = format!("http://{addr}/Shinsoku-0.6.0-windows-x64.zip");
+
+    let dest = dir.join("Shinsoku-0.6.0-windows-x64.zip");
+    let mut seen = 0;
+    shinsoku_core::update::download(
+        &build_client(),
+        &url,
+        &dest,
+        &sha256_hex(&data),
+        |got, _| seen = got,
+    )
+    .await
+    .unwrap();
+    assert!(tokio::fs::read(&dest).await.unwrap() == *data);
+    assert_eq!(seen, data.len() as u64);
+
+    let bad = dir.join("bad.zip");
+    let err =
+        shinsoku_core::update::download(&build_client(), &url, &bad, &"00".repeat(32), |_, _| {})
+            .await
+            .unwrap_err();
+    assert!(err.to_string().contains("checksum"), "{err}");
+    assert!(!bad.exists());
+    assert!(!dir.join("bad.zip.part").exists());
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+#[test]
+fn an_update_unpacks_to_its_folder() {
+    let dir = tmp_dir("update_tar");
+    let app = dir.join("src").join("Shinsoku-0.6.0-linux-x64");
+    std::fs::create_dir_all(app.join("lib")).unwrap();
+    std::fs::write(app.join("shinsoku"), b"bin").unwrap();
+    std::fs::write(app.join("lib").join("libapp.so"), b"so").unwrap();
+    let archive = dir.join("update.tar.gz");
+    let made = std::process::Command::new("tar")
+        .arg("-czf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(dir.join("src"))
+        .arg("Shinsoku-0.6.0-linux-x64")
+        .status()
+        .unwrap();
+    assert!(made.success());
+
+    let root = shinsoku_core::update::extract(&archive, &dir.join("out")).unwrap();
+    assert_eq!(root.file_name().unwrap(), "Shinsoku-0.6.0-linux-x64");
+    assert_eq!(
+        std::fs::read(root.join("lib").join("libapp.so")).unwrap(),
+        b"so"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Restarting to update stops every download and saves where each got to, so
+/// the new version carries on from there.
+#[tokio::test]
+async fn holding_for_a_restart_saves_where_each_download_stopped() {
+    let data = Arc::new(make_data(600_000));
+    let addr = serve(data.clone()).await;
+    let dir = tmp_dir("update_hold");
+    let path = dir.join("downloads.json");
+    let manager = QueueManager::with_store(path.clone());
+    manager.set_categorize(false);
+    manager.set_speed_limit(150_000);
+    let id = manager.add(
+        format!("http://{addr}/blob.bin"),
+        dir.to_string_lossy().to_string(),
+        2,
+        vec![],
+        None,
+        false,
+    );
+    wait_until(&manager, &id, |it| it.downloaded_bytes > 0).await;
+
+    let held = manager.hold_for_restart(Duration::from_secs(5)).await;
+    assert_eq!(held, vec![id.clone()]);
+    let saved = store::load(&path);
+    let it = saved.iter().find(|it| it.id == id).unwrap();
+    assert_eq!(it.status, DownloadStatus::Paused);
+    assert!(it.downloaded_bytes > 0 && it.downloaded_bytes < data.len() as u64);
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}

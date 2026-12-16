@@ -324,7 +324,8 @@ impl QueueManager {
 
     /// Stop everything that is running or waiting to run. Waiting downloads stop
     /// in the same step, so none starts in the slot a running one leaves.
-    pub fn pause_all(&self) {
+    /// Returns the downloads it stopped.
+    pub fn pause_all(&self) -> Vec<String> {
         let paused: Vec<String> = {
             let mut inner = self.shared.inner.write().unwrap();
             inner
@@ -344,7 +345,7 @@ impl QueueManager {
                 .collect()
         };
         if paused.is_empty() {
-            return;
+            return paused;
         }
         {
             let active = self.shared.active.lock().unwrap();
@@ -358,6 +359,21 @@ impl QueueManager {
             emit_item(&self.shared, id);
         }
         schedule_persist(&self.shared);
+        paused
+    }
+
+    /// Stop everything for a restart, and save the list once every run has
+    /// let go (or `wait` has passed), so the next start carries on from the
+    /// last byte written. Returns the downloads it stopped, to resume then.
+    pub async fn hold_for_restart(&self, wait: Duration) -> Vec<String> {
+        let held = self.pause_all();
+        let until = Instant::now() + wait;
+        while !self.shared.active.lock().unwrap().is_empty() && Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let shared = self.shared.clone();
+        let _ = tokio::task::spawn_blocking(move || persist_now(&shared)).await;
+        held
     }
 
     /// Queue every paused download, and every failed one a retry could help.

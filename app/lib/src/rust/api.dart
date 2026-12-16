@@ -65,6 +65,11 @@ void removeDownload({required ShinsokuEngine engine, required String id}) =>
 void pauseAll({required ShinsokuEngine engine}) =>
     RustLib.instance.api.crateApiPauseAll(engine: engine);
 
+/// Stop everything for a restart and save the list once every run has let
+/// go. Returns the downloads it stopped, for the next start to resume.
+Future<List<String>> holdForRestart({required ShinsokuEngine engine}) =>
+    RustLib.instance.api.crateApiHoldForRestart(engine: engine);
+
 /// Queue every paused download, and every failed one except those whose link
 /// expired; they start as slots free up.
 void resumeAll({required ShinsokuEngine engine}) =>
@@ -193,6 +198,43 @@ void stopCaptureServer({required ShinsokuEngine engine}) =>
 CaptureStatus captureStatus({required ShinsokuEngine engine}) =>
     RustLib.instance.api.crateApiCaptureStatus(engine: engine);
 
+/// Whether this build can check updates (it carries the key releases are
+/// signed with).
+bool updateSigningKnown() => RustLib.instance.api.crateApiUpdateSigningKnown();
+
+/// Fetch a release's `update.json` and its signature and check them; refused
+/// unless signed with Shinsoku's key and naming `version`.
+Future<UpdateManifest> fetchUpdateManifest({
+  required String manifestUrl,
+  required String signatureUrl,
+  required String version,
+}) => RustLib.instance.api.crateApiFetchUpdateManifest(
+  manifestUrl: manifestUrl,
+  signatureUrl: signatureUrl,
+  version: version,
+);
+
+/// Download an update file to `dest`, kept only when its SHA-256 is
+/// `sha256`. The stream ends when it is in place, or with the reason it isn't.
+Stream<UpdateProgress> downloadUpdate({
+  required String url,
+  required String dest,
+  required String sha256,
+}) => RustLib.instance.api.crateApiDownloadUpdate(url: url, dest: dest, sha256: sha256);
+
+/// Unpack a downloaded update into `into`; returns the folder holding the app.
+Future<String> extractUpdate({required String archive, required String into}) =>
+    RustLib.instance.api.crateApiExtractUpdate(archive: archive, into: into);
+
+/// Put an unpacked update's files in place of the installed ones, waiting up
+/// to half a minute for the old copy to let go of them. Returns how many.
+Future<int> applyUpdate({required String from, required String to}) =>
+    RustLib.instance.api.crateApiApplyUpdate(from: from, to: to);
+
+/// Whether the app can write where it is installed.
+bool installDirWritable({required String dir}) =>
+    RustLib.instance.api.crateApiInstallDirWritable(dir: dir);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ShinsokuEngine>>
 abstract class ShinsokuEngine implements RustOpaqueInterface {}
 
@@ -300,4 +342,63 @@ class LinkWait {
           runtimeType == other.runtimeType &&
           id == other.id &&
           error == other.error;
+}
+
+/// A file of a release, and its SHA-256.
+class UpdateFile {
+  final String name;
+  final String sha256;
+
+  const UpdateFile({required this.name, required this.sha256});
+
+  @override
+  int get hashCode => name.hashCode ^ sha256.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UpdateFile &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          sha256 == other.sha256;
+}
+
+/// A release's signed file list.
+class UpdateManifest {
+  final String version;
+  final List<UpdateFile> files;
+
+  const UpdateManifest({required this.version, required this.files});
+
+  @override
+  int get hashCode => version.hashCode ^ files.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UpdateManifest &&
+          runtimeType == other.runtimeType &&
+          version == other.version &&
+          files == other.files;
+}
+
+/// How far an update's download has got.
+class UpdateProgress {
+  final BigInt received;
+
+  /// 0 when the server doesn't say.
+  final BigInt total;
+
+  const UpdateProgress({required this.received, required this.total});
+
+  @override
+  int get hashCode => received.hashCode ^ total.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UpdateProgress &&
+          runtimeType == other.runtimeType &&
+          received == other.received &&
+          total == other.total;
 }
