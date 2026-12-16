@@ -109,6 +109,8 @@ class _MockSettings extends SettingsNotifier {
   @override
   void setCategorize(bool on) => state = state.copyWith(categorize: on);
   @override
+  void setNameConflict(rd.NameConflict rule) => state = state.copyWith(nameConflict: rule);
+  @override
   void setClipboardMonitor(bool on) => state = state.copyWith(clipboardMonitor: on);
   @override
   void setUploadCap(bool on) => state = state.copyWith(uploadCap: on);
@@ -164,6 +166,12 @@ final List<Override> screenshotOverrides = <Override>[
     (ref, id) => Stream<DownloadItem?>.value(ref.watch(downloadItemProvider(id))),
   ),
   captureStatusProvider.overrideWith((ref) => Stream.value(mockCaptureStatus)),
+  // a made-up folder, so no capture shows this machine's own
+  downloadDirProvider.overrideWith((ref) async => r'D:\Downloads'),
+  destinationProvider.overrideWithValue(
+    ({required dir, required name, mimeType, required folderChosen}) async =>
+        rd.Destination(folder: dir, filename: name, taken: false, freeName: name),
+  ),
   // the sidebar's storage card, without asking the real drive
   diskSpaceProvider.overrideWith(
     (ref) => Stream.value(

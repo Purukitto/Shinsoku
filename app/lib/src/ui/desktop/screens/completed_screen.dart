@@ -176,7 +176,8 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      '${d.host} · ${fmtBytes(d.totalBytes)} · ${timeAgo(d.completedAt)}',
+                      '${d.host} · ${d.skipped ? 'Already there' : fmtBytes(d.totalBytes)} · '
+                      '${timeAgo(d.completedAt)}',
                       style: c.text.uiSm(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -233,7 +234,7 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                '${fmtBytes(d.totalBytes)} · ${timeAgo(d.completedAt)}',
+                '${d.skipped ? 'Already there' : fmtBytes(d.totalBytes)} · ${timeAgo(d.completedAt)}',
                 style: c.text.monoSm(color: c.mid),
               ),
             ],
@@ -408,7 +409,10 @@ class _DoneRowState extends State<_DoneRow> {
             ),
             SizedBox(
               width: _avgW,
-              child: Text(fmtSpeed(d.avgSpeedBps), style: c.text.monoSm(color: c.mid)),
+              child: d.skipped
+                  // not downloaded, so no speed
+                  ? Text('Already there', style: c.text.uiSm(color: c.low))
+                  : Text(fmtSpeed(d.avgSpeedBps), style: c.text.monoSm(color: c.mid)),
             ),
             SizedBox(
               width: _sumW,

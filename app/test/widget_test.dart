@@ -14,6 +14,7 @@ import 'package:shinsoku/src/providers/list_provider.dart';
 import 'package:shinsoku/src/providers/settings_provider.dart';
 import 'package:shinsoku/src/providers/version_provider.dart';
 import 'package:shinsoku/src/rust/api.dart' as rust;
+import 'package:shinsoku/src/rust/engine/download.dart' as rd;
 import 'package:shinsoku/src/services/autostart_service.dart';
 import 'package:shinsoku/src/services/capture_service.dart';
 import 'package:shinsoku/src/services/extension_installer.dart';
@@ -921,8 +922,10 @@ void main() {
                     required headers,
                     expectedChecksum,
                     required scheduled,
+                    required saveAs,
                   }) => started = connections,
-              onStartStream: ({required url, required headers, title, required scheduled}) {},
+              onStartStream:
+                  ({required url, required headers, title, required scheduled, required saveAs}) {},
             ),
           ),
         ),
@@ -933,6 +936,117 @@ void main() {
     expect(slider.value, 4);
     expect(slider.max, 16);
     expect(started, isNull);
+  });
+
+  group('Add saves', () {
+    /// Opens the Add dialog on `link`, read as `a.zip`. A file named `a.zip`
+    /// is already in the folder. Returns what Download now passed on.
+    Future<List<rd.SaveAs>> openAdd(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final started = <rd.SaveAs>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsProvider.overrideWith(() => _FakeSettings()),
+            downloadDirProvider.overrideWith((ref) async => '/dl'),
+            probeProvider.overrideWithValue(
+              (url) async => rd.ProbeResult(
+                filename: 'a.zip',
+                totalBytes: BigInt.from(2048),
+                resumable: true,
+                host: 'example.com',
+                fileType: 'archive',
+              ),
+            ),
+            destinationProvider.overrideWithValue(
+              ({required dir, required name, mimeType, required folderChosen}) async =>
+                  rd.Destination(
+                    folder: '$dir/Compressed',
+                    filename: name,
+                    taken: name == 'a.zip',
+                    freeName: name == 'a.zip' ? 'a (1).zip' : name,
+                  ),
+            ),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => AddDownloadModal(
+                    onStart:
+                        ({
+                          required url,
+                          required connections,
+                          required headers,
+                          expectedChecksum,
+                          required scheduled,
+                          required saveAs,
+                        }) => started.add(saveAs),
+                    onStartStream:
+                        ({
+                          required url,
+                          required headers,
+                          title,
+                          required scheduled,
+                          required saveAs,
+                        }) {},
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField).first, 'https://example.com/link');
+      // the link is read, then where it lands
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      return started;
+    }
+
+    TextField nameField(WidgetTester tester) => tester.widget<TextField>(
+      find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'File name'),
+    );
+
+    testWidgets('a taken name offers to keep both or replace', (tester) async {
+      final started = await openAdd(tester);
+      expect(nameField(tester).controller!.text, 'a.zip');
+      expect(find.text('/dl/Compressed'), findsOneWidget);
+      expect(find.text('A file with this name is already there'), findsOneWidget);
+      expect(find.text('Saves this one as a (1).zip'), findsOneWidget);
+
+      await tester.tap(find.text('Replace'));
+      await tester.pump();
+      expect(find.text('Replaces it once this one finishes'), findsOneWidget);
+      await tester.tap(find.text('Download now'));
+      await tester.pump();
+      expect(started.single.filename, isNull);
+      expect(started.single.folder, isNull);
+      expect(started.single.onConflict, rd.NameConflict.overwrite);
+    });
+
+    testWidgets('a typed name is saved, and a free one needs no choice', (tester) async {
+      final started = await openAdd(tester);
+      await tester.enterText(
+        find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'File name'),
+        'b.zip',
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(find.text('A file with this name is already there'), findsNothing);
+
+      await tester.tap(find.text('Download now'));
+      await tester.pump();
+      expect(started.single.filename, 'b.zip');
+      expect(started.single.onConflict, isNull);
+    });
   });
 
   testWidgets('the phone searches the list and says when nothing matches', (tester) async {

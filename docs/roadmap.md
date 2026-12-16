@@ -36,8 +36,8 @@ beyond that.
 | Progress and completion notifications | Done | Progress in a silent Android notification and in the tray (on hover on Windows, atop the menu on Linux). A notification when a download finishes or fails, with **Open** and **Show in folder** on desktop; on Android, tapping it opens the file |
 | After-download actions (move file, turn off Wi-Fi, exit) | Not started | |
 | Choose the download folder | Partial | Any folder on Windows and Linux. Android keeps **Download/Shinsoku** |
-| Name and folder per download before it starts | Not started | |
-| When a name is taken: rename, overwrite or skip | Partial | Rename only |
+| Name and folder per download before it starts | Partial | Any name in the Add dialog, and any folder on Windows and Linux. Android keeps **Download/Shinsoku** |
+| When a name is taken: rename, overwrite or skip | Done | Set in Settings; the Add dialog says when the name is taken and offers to keep both or replace |
 | Downloads that need a login (basic auth) | Partial | Through a custom `Authorization` header |
 | Custom User-Agent | Partial | Through a custom header |
 | Checksums: MD5, SHA-1, SHA-256, compare with clipboard | Partial | MD5 and SHA-256, verified against a digest given at add time |

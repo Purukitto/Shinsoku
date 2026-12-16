@@ -82,7 +82,9 @@ class DetailScreen extends ConsumerWidget {
             ? it.folder
             : '—',
       ),
-      if (it.isHls)
+      if (it.skipped)
+        ('Skipped', 'A file with this name was already there')
+      else if (it.isHls)
         ('Segments', '${it.segmentDone} / ${it.segmentTotal}')
       else
         ('Connections', '${it.connections} at once'),

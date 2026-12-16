@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shinsoku/src/providers/downloads_provider.dart';
 import 'package:shinsoku/src/providers/settings_provider.dart';
+import 'package:shinsoku/src/rust/engine/download.dart' show NameConflict;
 import 'package:shinsoku/src/services/settings_service.dart';
 
 /// Settings held in memory: no engine to push to, no file to write.
@@ -37,6 +38,13 @@ void main() {
     const s = AppSettings(downloadDir: '/data/downloads');
     expect(AppSettings.fromJson(s.toJson()).downloadDir, '/data/downloads');
     expect(AppSettings.fromJson(const {}).downloadDir, isEmpty);
+  });
+
+  test('the rule for a taken name is saved, and keeps both by default', () {
+    const s = AppSettings(nameConflict: NameConflict.skip);
+    expect(AppSettings.fromJson(s.toJson()).nameConflict, NameConflict.skip);
+    expect(AppSettings.fromJson(const {}).nameConflict, NameConflict.rename);
+    expect(AppSettings.fromJson(const {'nameConflict': 'bogus'}).nameConflict, NameConflict.rename);
   });
 
   test('no folder picked: downloads go to the default', () async {

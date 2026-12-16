@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart' show ThemeMode;
 
 import '../models/list_query.dart';
 import '../rust/api.dart' as rust;
+import '../rust/engine/download.dart' show NameConflict;
 import '../services/settings_service.dart';
 import 'downloads_provider.dart';
 
@@ -48,6 +49,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     rust.setMaxSimultaneous(engine: e, n: s.maxSimultaneous);
     rust.setSpeedLimitBps(engine: e, bps: BigInt.from(s.downloadLimitMbps * _bytesPerMb));
     rust.setCategorize(engine: e, on_: s.categorize);
+    rust.setNameConflict(engine: e, rule: s.nameConflict);
     _pushOffPeak(s);
   }
 
@@ -89,6 +91,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setCategorize(bool on) {
     rust.setCategorize(engine: _engine, on_: on);
     _set(state.copyWith(categorize: on));
+  }
+
+  void setNameConflict(NameConflict rule) {
+    rust.setNameConflict(engine: _engine, rule: rule);
+    _set(state.copyWith(nameConflict: rule));
   }
 
   /// Empty [path] goes back to the platform default. Only new downloads move.

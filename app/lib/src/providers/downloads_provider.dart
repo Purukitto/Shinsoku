@@ -22,6 +22,27 @@ final probeProvider = Provider<Future<rd.ProbeResult> Function(String url)>(
       (url) => rust.probeUrl(url: url),
 );
 
+/// Where a new download would be saved and whether its name is taken there,
+/// for the Add dialog; swapped out by the screenshot harness and tests.
+typedef DestinationLookup =
+    Future<rd.Destination> Function({
+      required String dir,
+      required String name,
+      String? mimeType,
+      required bool folderChosen,
+    });
+
+final destinationProvider = Provider<DestinationLookup>(
+  (ref) =>
+      ({required dir, required name, mimeType, required folderChosen}) => rust.planDestination(
+        engine: ref.read(engineProvider),
+        destDir: dir,
+        filename: name,
+        mimeType: mimeType,
+        folderChosen: folderChosen,
+      ),
+);
+
 /// Android side of storage (see `MainActivity.kt`).
 const _storage = MethodChannel('shinsoku/storage');
 
@@ -145,6 +166,7 @@ DownloadItem _map(rd.DownloadItem r) => DownloadItem(
   retryCount: r.retryCount,
   scheduled: r.scheduled,
   linkExpired: r.linkExpired,
+  skipped: r.skipped,
 );
 
 // ── live download list ────────────────────────────────────────────────────────
@@ -225,11 +247,16 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       host: it.host,
       fileType: it.fileType,
       totalBytes: it.totalBytes,
-      avgSpeedBps: ms > 0 ? it.totalBytes * 1000 ~/ ms : it.peakBps,
+      avgSpeedBps: it.skipped
+          ? 0
+          : ms > 0
+          ? it.totalBytes * 1000 ~/ ms
+          : it.peakBps,
       completedAt: done,
       checksum: it.checksum,
       checksumAlgo: it.checksumAlgo,
       checksumVerified: it.checksumVerified,
+      skipped: it.skipped,
     );
     if (_recordedComplete.add(it.id)) {
       completedDownloads.insert(0, record);

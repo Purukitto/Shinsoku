@@ -125,6 +125,7 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
               required headers,
               expectedChecksum,
               required scheduled,
+              required saveAs,
             }) {
               downloads.add(
                 url: url,
@@ -132,13 +133,21 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
                 headers: headers,
                 expectedChecksum: expectedChecksum,
                 scheduled: scheduled,
+                saveAs: saveAs,
               );
               setState(() => _tab = _Tab.downloading);
             },
-        onStartStream: ({required url, required headers, title, required scheduled}) {
-          downloads.addStream(url: url, headers: headers, title: title, scheduled: scheduled);
-          setState(() => _tab = _Tab.downloading);
-        },
+        onStartStream:
+            ({required url, required headers, title, required scheduled, required saveAs}) {
+              downloads.addStream(
+                url: url,
+                headers: headers,
+                title: title,
+                scheduled: scheduled,
+                saveAs: saveAs,
+              );
+              setState(() => _tab = _Tab.downloading);
+            },
       ),
     );
   }

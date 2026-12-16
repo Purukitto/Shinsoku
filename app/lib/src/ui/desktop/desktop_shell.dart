@@ -120,6 +120,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
               required headers,
               expectedChecksum,
               required scheduled,
+              required saveAs,
             }) {
               ref
                   .read(downloadsProvider.notifier)
@@ -129,15 +130,23 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                     headers: headers,
                     expectedChecksum: expectedChecksum,
                     scheduled: scheduled,
+                    saveAs: saveAs,
                   );
               _navigate(_DesktopView.active);
             },
-        onStartStream: ({required url, required headers, title, required scheduled}) {
-          ref
-              .read(downloadsProvider.notifier)
-              .addStream(url: url, headers: headers, title: title, scheduled: scheduled);
-          _navigate(_DesktopView.active);
-        },
+        onStartStream:
+            ({required url, required headers, title, required scheduled, required saveAs}) {
+              ref
+                  .read(downloadsProvider.notifier)
+                  .addStream(
+                    url: url,
+                    headers: headers,
+                    title: title,
+                    scheduled: scheduled,
+                    saveAs: saveAs,
+                  );
+              _navigate(_DesktopView.active);
+            },
       ),
     );
   }

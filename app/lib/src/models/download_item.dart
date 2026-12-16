@@ -62,6 +62,9 @@ class DownloadItem {
   /// it on from where it stopped.
   final bool linkExpired;
 
+  /// Finished without downloading: a file with its name was already there.
+  final bool skipped;
+
   const DownloadItem({
     required this.id,
     required this.name,
@@ -91,6 +94,7 @@ class DownloadItem {
     this.retryCount = 0,
     this.scheduled = false,
     this.linkExpired = false,
+    this.skipped = false,
   });
 
   double get progress => totalBytes > 0 ? downloadedBytes / totalBytes : 0.0;
@@ -132,6 +136,7 @@ class DownloadItem {
     int? retryCount,
     bool? scheduled,
     bool? linkExpired,
+    bool? skipped,
   }) => DownloadItem(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -161,6 +166,7 @@ class DownloadItem {
     retryCount: retryCount ?? this.retryCount,
     scheduled: scheduled ?? this.scheduled,
     linkExpired: linkExpired ?? this.linkExpired,
+    skipped: skipped ?? this.skipped,
   );
 }
 
@@ -182,6 +188,9 @@ class CompletedDownload {
   final String? checksumAlgo;
   final bool? checksumVerified;
 
+  /// Not downloaded: a file with its name was already there.
+  final bool skipped;
+
   const CompletedDownload({
     this.id = '',
     this.url = '',
@@ -195,5 +204,6 @@ class CompletedDownload {
     this.checksum,
     this.checksumAlgo,
     this.checksumVerified,
+    this.skipped = false,
   });
 }

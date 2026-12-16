@@ -14,6 +14,7 @@ import '../../../providers/downloads_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../providers/version_provider.dart';
 import '../../../rust/api.dart' as rust;
+import '../../../rust/engine/download.dart' show NameConflict;
 import '../../../services/extension_installer.dart';
 import '../../../services/settings_service.dart';
 import '../../../services/version_service.dart';
@@ -128,6 +129,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 'Sort into category folders',
                 desc: 'Save into Videos, Images, Documents… subfolders of your download folder.',
                 child: SToggle(value: s.categorize, onChanged: set.setCategorize),
+              ),
+              _row(
+                'When a name is taken',
+                desc: switch (s.nameConflict) {
+                  NameConflict.rename => 'Keep both: the new file gets a number, like name (1).',
+                  NameConflict.overwrite => 'Replace the old file once the new one finishes.',
+                  NameConflict.skip => 'Skip the download and keep the file already there.',
+                },
+                // shrinks rather than overflows with large text
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: SSegmented<NameConflict>(
+                    options: const [
+                      SOption(value: NameConflict.rename, label: 'Keep both'),
+                      SOption(value: NameConflict.overwrite, label: 'Replace'),
+                      SOption(value: NameConflict.skip, label: 'Skip'),
+                    ],
+                    value: s.nameConflict,
+                    onChanged: set.setNameConflict,
+                  ),
+                ),
               ),
             ],
           ),
