@@ -14,6 +14,7 @@ import '../providers/capture_provider.dart';
 import '../providers/downloads_provider.dart';
 import '../providers/settings_provider.dart';
 import '../rust/api.dart' as rust;
+import '../rust/engine/download.dart' as rd;
 import '../services/autostart_service.dart';
 import '../services/settings_service.dart';
 import 'mock_data.dart';
@@ -62,6 +63,7 @@ class _MockDownloads extends DownloadsNotifier {
     List<(String, String)> headers = const [],
     String? expectedChecksum,
     bool scheduled = false,
+    rd.SaveAs saveAs = const rd.SaveAs(),
   }) async {}
 
   @override
@@ -70,6 +72,7 @@ class _MockDownloads extends DownloadsNotifier {
     List<(String, String)> headers = const [],
     String? title,
     bool scheduled = false,
+    rd.SaveAs saveAs = const rd.SaveAs(),
   }) async {}
 
   @override

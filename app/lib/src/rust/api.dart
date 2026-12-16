@@ -16,6 +16,7 @@ ShinsokuEngine createEngine({required String dbPath}) =>
 
 /// Queue a download, return its id; probe + start run on a background task.
 /// A `scheduled` download waits for off-peak hours (see [`set_off_peak`]).
+/// `save_as` holds a name, folder or name rule the user picked for it.
 String addDownload({
   required ShinsokuEngine engine,
   required String url,
@@ -24,6 +25,7 @@ String addDownload({
   required List<(String, String)> headers,
   String? expectedChecksum,
   required bool scheduled,
+  required SaveAs saveAs,
 }) => RustLib.instance.api.crateApiAddDownload(
   engine: engine,
   url: url,
@@ -32,6 +34,7 @@ String addDownload({
   headers: headers,
   expectedChecksum: expectedChecksum,
   scheduled: scheduled,
+  saveAs: saveAs,
 );
 
 /// Queue an HLS (M3U8) stream. The engine fetches the playlist, picks the
@@ -43,6 +46,7 @@ String addStream({
   required List<(String, String)> headers,
   String? title,
   required bool scheduled,
+  required SaveAs saveAs,
 }) => RustLib.instance.api.crateApiAddStream(
   engine: engine,
   url: url,
@@ -50,6 +54,23 @@ String addStream({
   headers: headers,
   title: title,
   scheduled: scheduled,
+  saveAs: saveAs,
+);
+
+/// Where a new download named `filename` would be saved from `dest_dir`, and
+/// whether the name is taken there. `folder_chosen` skips category subfolders.
+Future<Destination> planDestination({
+  required ShinsokuEngine engine,
+  required String destDir,
+  required String filename,
+  String? mimeType,
+  required bool folderChosen,
+}) => RustLib.instance.api.crateApiPlanDestination(
+  engine: engine,
+  destDir: destDir,
+  filename: filename,
+  mimeType: mimeType,
+  folderChosen: folderChosen,
 );
 
 void pauseDownload({required ShinsokuEngine engine, required String id}) =>
@@ -136,6 +157,10 @@ void setMaxSimultaneous({required ShinsokuEngine engine, required int n}) =>
 /// Sort downloads into category subfolders under the download dir.
 void setCategorize({required ShinsokuEngine engine, required bool on_}) =>
     RustLib.instance.api.crateApiSetCategorize(engine: engine, on_: on_);
+
+/// What a download does when its name is taken, unless it picked its own rule.
+void setNameConflict({required ShinsokuEngine engine, required NameConflict rule}) =>
+    RustLib.instance.api.crateApiSetNameConflict(engine: engine, rule: rule);
 
 /// Off-peak hours (minutes since local midnight; `start > end` wraps past
 /// midnight) and the days they begin on (`days`: bit 0 = Monday … bit 6 =

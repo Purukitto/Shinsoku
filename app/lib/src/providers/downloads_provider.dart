@@ -248,6 +248,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     List<(String, String)> headers = const [],
     String? expectedChecksum,
     bool scheduled = false,
+    rd.SaveAs saveAs = const rd.SaveAs(),
   }) async {
     final engine = ref.read(engineProvider);
     final dir = await ref.read(downloadDirProvider.future);
@@ -259,6 +260,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       headers: headers,
       expectedChecksum: expectedChecksum,
       scheduled: scheduled,
+      saveAs: saveAs,
     );
     _refresh();
   }
@@ -270,6 +272,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     List<(String, String)> headers = const [],
     String? title,
     bool scheduled = false,
+    rd.SaveAs saveAs = const rd.SaveAs(),
   }) async {
     final engine = ref.read(engineProvider);
     final dir = await ref.read(downloadDirProvider.future);
@@ -280,6 +283,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       headers: headers,
       title: title,
       scheduled: scheduled,
+      saveAs: saveAs,
     );
     _refresh();
   }

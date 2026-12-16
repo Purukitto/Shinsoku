@@ -77,6 +77,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LinkWait dco_decode_box_autoadd_link_wait(dynamic raw);
 
   @protected
+  NameConflict dco_decode_box_autoadd_name_conflict(dynamic raw);
+
+  @protected
+  SaveAs dco_decode_box_autoadd_save_as(dynamic raw);
+
+  @protected
   CaptureLetIn dco_decode_capture_let_in(dynamic raw);
 
   @protected
@@ -84,6 +90,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CaptureStatus dco_decode_capture_status(dynamic raw);
+
+  @protected
+  Destination dco_decode_destination(dynamic raw);
 
   @protected
   DiskSpace dco_decode_disk_space(dynamic raw);
@@ -134,6 +143,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<UpdateFile> dco_decode_list_update_file(dynamic raw);
 
   @protected
+  NameConflict dco_decode_name_conflict(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -158,10 +170,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LinkWait? dco_decode_opt_box_autoadd_link_wait(dynamic raw);
 
   @protected
+  NameConflict? dco_decode_opt_box_autoadd_name_conflict(dynamic raw);
+
+  @protected
   ProbeResult dco_decode_probe_result(dynamic raw);
 
   @protected
   (String, String) dco_decode_record_string_string(dynamic raw);
+
+  @protected
+  SaveAs dco_decode_save_as(dynamic raw);
 
   @protected
   SegmentInfo dco_decode_segment_info(dynamic raw);
@@ -252,6 +270,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LinkWait sse_decode_box_autoadd_link_wait(SseDeserializer deserializer);
 
   @protected
+  NameConflict sse_decode_box_autoadd_name_conflict(SseDeserializer deserializer);
+
+  @protected
+  SaveAs sse_decode_box_autoadd_save_as(SseDeserializer deserializer);
+
+  @protected
   CaptureLetIn sse_decode_capture_let_in(SseDeserializer deserializer);
 
   @protected
@@ -259,6 +283,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CaptureStatus sse_decode_capture_status(SseDeserializer deserializer);
+
+  @protected
+  Destination sse_decode_destination(SseDeserializer deserializer);
 
   @protected
   DiskSpace sse_decode_disk_space(SseDeserializer deserializer);
@@ -309,6 +336,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<UpdateFile> sse_decode_list_update_file(SseDeserializer deserializer);
 
   @protected
+  NameConflict sse_decode_name_conflict(SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -333,10 +363,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LinkWait? sse_decode_opt_box_autoadd_link_wait(SseDeserializer deserializer);
 
   @protected
+  NameConflict? sse_decode_opt_box_autoadd_name_conflict(SseDeserializer deserializer);
+
+  @protected
   ProbeResult sse_decode_probe_result(SseDeserializer deserializer);
 
   @protected
   (String, String) sse_decode_record_string_string(SseDeserializer deserializer);
+
+  @protected
+  SaveAs sse_decode_save_as(SseDeserializer deserializer);
 
   @protected
   SegmentInfo sse_decode_segment_info(SseDeserializer deserializer);
@@ -431,6 +467,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_link_wait(LinkWait self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_name_conflict(NameConflict self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_save_as(SaveAs self, SseSerializer serializer);
+
+  @protected
   void sse_encode_capture_let_in(CaptureLetIn self, SseSerializer serializer);
 
   @protected
@@ -438,6 +480,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_capture_status(CaptureStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_destination(Destination self, SseSerializer serializer);
 
   @protected
   void sse_encode_disk_space(DiskSpace self, SseSerializer serializer);
@@ -488,6 +533,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_update_file(List<UpdateFile> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_name_conflict(NameConflict self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -512,10 +560,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_link_wait(LinkWait? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_name_conflict(NameConflict? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_probe_result(ProbeResult self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_string_string((String, String) self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_save_as(SaveAs self, SseSerializer serializer);
 
   @protected
   void sse_encode_segment_info(SegmentInfo self, SseSerializer serializer);

@@ -6,6 +6,39 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+/// Where a file would land, for the Add dialog.
+class Destination {
+  final String folder;
+  final String filename;
+
+  /// The name isn't free in `folder`: a file is there, or another download's
+  /// partial file.
+  final bool taken;
+
+  /// The name keeping both would give it.
+  final String freeName;
+
+  const Destination({
+    required this.folder,
+    required this.filename,
+    required this.taken,
+    required this.freeName,
+  });
+
+  @override
+  int get hashCode => folder.hashCode ^ filename.hashCode ^ taken.hashCode ^ freeName.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Destination &&
+          runtimeType == other.runtimeType &&
+          folder == other.folder &&
+          filename == other.filename &&
+          taken == other.taken &&
+          freeName == other.freeName;
+}
+
 class DownloadItem {
   final String id;
   final String url;
@@ -75,6 +108,18 @@ class DownloadItem {
   /// link, mostly): a fresh link for the same file carries it on.
   final bool linkExpired;
 
+  /// Name the user gave it; kept over the server's when the download is planned.
+  final String? chosenName;
+
+  /// `dest_dir` was picked for this download: no category subfolder.
+  final bool folderChosen;
+
+  /// What to do when the name is taken; `None` follows Settings.
+  final NameConflict? onConflict;
+
+  /// Finished without downloading: a file with its name was already there.
+  final bool skipped;
+
   const DownloadItem({
     required this.id,
     required this.url,
@@ -107,6 +152,10 @@ class DownloadItem {
     required this.destDir,
     required this.scheduled,
     required this.linkExpired,
+    this.chosenName,
+    required this.folderChosen,
+    this.onConflict,
+    required this.skipped,
   });
 
   @override
@@ -141,7 +190,11 @@ class DownloadItem {
       retryCount.hashCode ^
       destDir.hashCode ^
       scheduled.hashCode ^
-      linkExpired.hashCode;
+      linkExpired.hashCode ^
+      chosenName.hashCode ^
+      folderChosen.hashCode ^
+      onConflict.hashCode ^
+      skipped.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -178,7 +231,11 @@ class DownloadItem {
           retryCount == other.retryCount &&
           destDir == other.destDir &&
           scheduled == other.scheduled &&
-          linkExpired == other.linkExpired;
+          linkExpired == other.linkExpired &&
+          chosenName == other.chosenName &&
+          folderChosen == other.folderChosen &&
+          onConflict == other.onConflict &&
+          skipped == other.skipped;
 }
 
 /// Download source. `Http` is the byte-range multi-segment path; `Hls` fetches an
@@ -225,6 +282,18 @@ class DownloadProgress {
 
 enum DownloadStatus { queued, downloading, paused, completed, error }
 
+/// What a download does when a file with its name is already in its folder.
+enum NameConflict {
+  /// Keep both: the new file becomes `name (1).ext`.
+  rename,
+
+  /// Replace the old file once the new one is complete.
+  overwrite,
+
+  /// Don't download; the download ends on the file already there.
+  skip,
+}
+
 /// Probe result for the Add dialog preview.
 class ProbeResult {
   final String filename;
@@ -263,6 +332,32 @@ class ProbeResult {
           mimeType == other.mimeType &&
           host == other.host &&
           fileType == other.fileType;
+}
+
+/// Where a new download is saved, when the user picked it.
+class SaveAs {
+  /// Name to save under, instead of the one the server suggests.
+  final String? filename;
+
+  /// Folder to save in as is: no category subfolder.
+  final String? folder;
+
+  /// What to do when the name is taken; `None` follows Settings.
+  final NameConflict? onConflict;
+
+  const SaveAs({this.filename, this.folder, this.onConflict});
+
+  @override
+  int get hashCode => filename.hashCode ^ folder.hashCode ^ onConflict.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SaveAs &&
+          runtimeType == other.runtimeType &&
+          filename == other.filename &&
+          folder == other.folder &&
+          onConflict == other.onConflict;
 }
 
 class SegmentInfo {

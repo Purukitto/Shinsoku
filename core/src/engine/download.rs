@@ -10,6 +10,59 @@ pub enum DownloadKind {
     Hls,
 }
 
+/// What a download does when a file with its name is already in its folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum NameConflict {
+    /// Keep both: the new file becomes `name (1).ext`.
+    #[default]
+    Rename,
+    /// Replace the old file once the new one is complete.
+    Overwrite,
+    /// Don't download; the download ends on the file already there.
+    Skip,
+}
+
+impl NameConflict {
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Overwrite,
+            2 => Self::Skip,
+            _ => Self::Rename,
+        }
+    }
+
+    pub fn as_u8(self) -> u8 {
+        match self {
+            Self::Rename => 0,
+            Self::Overwrite => 1,
+            Self::Skip => 2,
+        }
+    }
+}
+
+/// Where a new download is saved, when the user picked it.
+#[derive(Debug, Clone, Default)]
+pub struct SaveAs {
+    /// Name to save under, instead of the one the server suggests.
+    pub filename: Option<String>,
+    /// Folder to save in as is: no category subfolder.
+    pub folder: Option<String>,
+    /// What to do when the name is taken; `None` follows Settings.
+    pub on_conflict: Option<NameConflict>,
+}
+
+/// Where a file would land, for the Add dialog.
+#[derive(Debug, Clone)]
+pub struct Destination {
+    pub folder: String,
+    pub filename: String,
+    /// The name isn't free in `folder`: a file is there, or another download's
+    /// partial file.
+    pub taken: bool,
+    /// The name keeping both would give it.
+    pub free_name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DownloadItem {
     pub id: String,
@@ -73,6 +126,18 @@ pub struct DownloadItem {
     /// link, mostly): a fresh link for the same file carries it on.
     #[serde(default)]
     pub link_expired: bool,
+    /// Name the user gave it; kept over the server's when the download is planned.
+    #[serde(default)]
+    pub chosen_name: Option<String>,
+    /// `dest_dir` was picked for this download: no category subfolder.
+    #[serde(default)]
+    pub folder_chosen: bool,
+    /// What to do when the name is taken; `None` follows Settings.
+    #[serde(default)]
+    pub on_conflict: Option<NameConflict>,
+    /// Finished without downloading: a file with its name was already there.
+    #[serde(default)]
+    pub skipped: bool,
 }
 
 impl DownloadItem {

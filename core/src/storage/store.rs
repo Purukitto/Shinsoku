@@ -87,6 +87,10 @@ mod tests {
             retry_count: 0,
             scheduled: false,
             link_expired: false,
+            chosen_name: None,
+            folder_chosen: false,
+            on_conflict: None,
+            skipped: false,
         }
     }
 
