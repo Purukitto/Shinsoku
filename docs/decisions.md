@@ -254,7 +254,9 @@ scope unless added later.
   whole; when another download's partial file has that name, it keeps both instead,
   since two downloads can't share one. Skip finishes the download, unread, on the file
   already there, marked `skipped`, rather than failing it: retrying would only skip
-  again, and the file the user wanted is there.
+  again, and the file the user wanted is there. A download claims its name by
+  creating its partial file with create-new when it is planned, so two downloads
+  planned at once can't both pick the same free name.
 - **CI/CD** — GitHub Actions. `ci.yml`: version check (Ubuntu), Rust fmt, clippy and
   tests (Ubuntu), Flutter format check, analyze and tests (Windows), a Linux build
   that launches under Xvfb (Ubuntu), and debug APKs of both Android flavors, checking

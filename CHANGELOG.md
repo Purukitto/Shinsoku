@@ -11,6 +11,12 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+### Fixed
+
+- Two downloads with the same file name that started at the same moment could both
+  write to one file. Each now claims its name before it writes, so the second is saved
+  as `name (1)`.
+
 ## [0.7.0] - 2026-12-17
 
 ### Added

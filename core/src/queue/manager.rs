@@ -1183,7 +1183,7 @@ async fn run_download_inner(
             let _ = tokio::fs::create_dir_all(parent).await;
         }
 
-        dest = match place(&dest, rules.on_conflict) {
+        dest = match place(&dest, rules.on_conflict)? {
             Placement::Write(d) => d,
             Placement::Skip(d) => {
                 let size = tokio::fs::metadata(&d).await.map(|m| m.len()).unwrap_or(0);
@@ -1324,7 +1324,7 @@ async fn run_hls(
         if let Some(parent) = d.parent() {
             let _ = tokio::fs::create_dir_all(parent).await;
         }
-        let (d, skip) = match place(&d, rules.on_conflict) {
+        let (d, skip) = match place(&d, rules.on_conflict)? {
             Placement::Write(d) => (d, false),
             Placement::Skip(d) => (d, true),
         };
@@ -1949,16 +1949,31 @@ enum Placement {
     Skip(PathBuf),
 }
 
-/// Apply `rule` when `dest` is taken. Another download's partial file is never
-/// shared, so replacing then keeps both instead.
-fn place(dest: &Path, rule: NameConflict) -> Placement {
-    match rule {
-        NameConflict::Skip if dest.is_file() => Placement::Skip(dest.to_path_buf()),
-        NameConflict::Overwrite if !dest.is_dir() && !temp_path(dest).exists() => {
-            Placement::Write(dest.to_path_buf())
-        }
-        _ => Placement::Write(unique_path(dest)),
+/// Apply `rule` when `dest` is taken, and claim the name by creating its
+/// partial file, so downloads planned at the same moment never pick one name.
+/// Another download's partial file is never shared, so replacing then keeps
+/// both instead.
+fn place(dest: &Path, rule: NameConflict) -> std::io::Result<Placement> {
+    if rule == NameConflict::Skip && dest.is_file() {
+        return Ok(Placement::Skip(dest.to_path_buf()));
     }
+    let mut path = if rule == NameConflict::Overwrite && !dest.is_dir() {
+        dest.to_path_buf()
+    } else {
+        unique_path(dest)
+    };
+    for _ in 0..8 {
+        let claim = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(temp_path(&path));
+        match claim {
+            Ok(_) => return Ok(Placement::Write(path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => path = unique_path(dest),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
 /// A name the user typed, safe to save under; `None` when nothing usable is left.
@@ -2051,7 +2066,9 @@ fn join_path(dir: &str, name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{clean_name, same_file_key, stream_stem, window_open, EVERY_DAY};
+    use super::{clean_name, place, same_file_key, stream_stem, window_open, Placement, EVERY_DAY};
+    use crate::engine::download::NameConflict;
+    use crate::storage::assembler::temp_path;
 
     #[test]
     fn typed_names_are_made_safe() {
@@ -2149,5 +2166,31 @@ mod tests {
         assert!(window_open(SAT, hm(12, 0), start, end, weekend));
         assert!(!window_open(MON, hm(12, 0), start, end, weekend));
         assert!(!window_open(SAT, hm(12, 0), start, end, 0));
+    }
+
+    fn claimed(p: std::io::Result<Placement>) -> std::path::PathBuf {
+        match p.unwrap() {
+            Placement::Write(d) => {
+                assert!(temp_path(&d).is_file(), "the partial file holds the name");
+                d
+            }
+            Placement::Skip(d) => panic!("skipped for {}", d.display()),
+        }
+    }
+
+    /// Two downloads planned before either writes a byte still get two names.
+    #[test]
+    fn placing_claims_the_name() {
+        let dir = std::env::temp_dir().join(format!("shinsoku_claim_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("full.jpg");
+        let first = claimed(place(&dest, NameConflict::Rename));
+        let second = claimed(place(&dest, NameConflict::Rename));
+        assert_eq!(first, dest);
+        assert_eq!(second, dir.join("full (1).jpg"));
+        // replacing never shares a name another download is writing
+        let third = claimed(place(&dest, NameConflict::Overwrite));
+        assert_eq!(third, dir.join("full (2).jpg"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
