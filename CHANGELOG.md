@@ -11,11 +11,24 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- **Add several links at once.** **Several links** in the Add dialog takes a list of
+  links, one per line, or any text that has links in it, such as a copied web page.
+  **Paste links** takes the links on the clipboard and **Open a file** the links in a
+  text or HTML file. Write `[1-20]`, `[01-20]` or `[a-z]` in a link for a numbered
+  series: `photo-[01-24].jpg` makes 24 links. The dialog lists every link before it
+  starts, leaves out repeats, and lets you leave out any of them; up to 1,000 go in one
+  batch, in the folder, with the connections, schedule and request headers you pick.
+  They start in the order given. Pasting several links into the Add dialog, or
+  sharing them to Shinsoku on Android, opens it.
+
 ### Fixed
 
 - Two downloads with the same file name that started at the same moment could both
   write to one file. Each now claims its name before it writes, so the second is saved
-  as `name (1)`.
+  as `name (1)`. Files of one name in one batch are always kept side by side, even when
+  **When a name is taken** says to replace or skip.
 
 ## [0.7.0] - 2026-12-17
 

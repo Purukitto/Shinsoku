@@ -12,6 +12,7 @@ use crate::engine::download::{
 };
 use crate::engine::retry::{describe, within, RetryPolicy};
 use crate::frb_generated::StreamSink;
+use crate::protocols::hls::is_playlist_url;
 use crate::protocols::http::{build_client, build_headers, probe};
 use crate::queue::manager::QueueManager;
 
@@ -81,6 +82,24 @@ pub fn add_stream(
     engine
         .manager
         .add_hls_as(url, dest_dir, headers, title, scheduled, save_as)
+}
+
+/// Queue many links in one step, in the order given (the first starts first),
+/// and return their ids. `.m3u8` links are queued as streams; links that
+/// aren't http(s) are left out. `folder` replaces `dest_dir` for all of them.
+#[frb(sync)]
+pub fn add_downloads(
+    engine: &ShinsokuEngine,
+    urls: Vec<String>,
+    dest_dir: String,
+    connections: u8,
+    headers: Vec<(String, String)>,
+    scheduled: bool,
+    folder: Option<String>,
+) -> Vec<String> {
+    engine
+        .manager
+        .add_batch(urls, dest_dir, connections, headers, scheduled, folder)
 }
 
 /// Where a new download named `filename` would be saved from `dest_dir`, and
@@ -220,21 +239,11 @@ pub fn disk_space(path: String) -> Option<DiskSpace> {
     })
 }
 
-/// True when the URL path ends in `.m3u8` (query/fragment ignored) — an HLS
-/// playlist, handled by the stream path rather than a byte-range download.
-fn is_hls_url(url: &str) -> bool {
-    url.split(['?', '#'])
-        .next()
-        .unwrap_or(url)
-        .to_ascii_lowercase()
-        .ends_with(".m3u8")
-}
-
 /// HEAD-probe a URL for the Add dialog. One-shot client (runs on the bridge
 /// runtime, not the engine's pool). An `.m3u8` URL is reported as an HLS stream
 /// without a HEAD, so the dialog routes Add → [`add_stream`].
 pub async fn probe_url(url: String) -> anyhow::Result<ProbeResult> {
-    if is_hls_url(&url) {
+    if is_playlist_url(&url) {
         let stem = url
             .split(['?', '#'])
             .next()

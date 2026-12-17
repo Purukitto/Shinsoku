@@ -44,3 +44,7 @@ String timeAgo(DateTime dt) {
   if (diff.inHours < 24) return '${diff.inHours} hr ago';
   return '${diff.inDays} d ago';
 }
+
+/// A count with its thousands set apart: "1,000".
+String fmtCount(int n) =>
+    n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');

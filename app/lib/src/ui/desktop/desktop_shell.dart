@@ -24,6 +24,7 @@ import 'screens/detail_screen.dart';
 import 'screens/completed_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/empty_screen.dart';
+import 'modals/add_many_modal.dart';
 import 'modals/add_modal.dart';
 import 'modals/pair_prompt.dart';
 
@@ -113,6 +114,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       barrierColor: Colors.black.withValues(alpha: 0.6),
       builder: (_) => AddDownloadModal(
         fromClipboard: fromClipboard,
+        onSeveral: (text) => _showAddMany(text: text),
         onStart:
             ({
               required url,
@@ -144,6 +146,29 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                     title: title,
                     scheduled: scheduled,
                     saveAs: saveAs,
+                  );
+              _navigate(_DesktopView.active);
+            },
+      ),
+    );
+  }
+
+  void _showAddMany({String text = ''}) {
+    showDialog(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.6),
+      builder: (_) => AddManyModal(
+        initialText: text,
+        onStart:
+            ({required urls, required connections, required headers, required scheduled, folder}) {
+              ref
+                  .read(downloadsProvider.notifier)
+                  .addMany(
+                    urls: urls,
+                    connections: connections,
+                    headers: headers,
+                    scheduled: scheduled,
+                    folder: folder,
                   );
               _navigate(_DesktopView.active);
             },

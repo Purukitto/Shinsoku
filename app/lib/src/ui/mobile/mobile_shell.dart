@@ -10,6 +10,7 @@ import '../../providers/version_provider.dart';
 import '../../services/link_service.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
+import '../desktop/modals/add_many_modal.dart';
 import '../desktop/modals/add_modal.dart';
 import '../desktop/screens/completed_screen.dart';
 import '../desktop/screens/detail_screen.dart';
@@ -84,6 +85,11 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
 
   void _onShared(String text) {
     if (!mounted) return;
+    if (scanLinks(text).links.length > 1) {
+      setState(() => _tab = _Tab.downloading);
+      _showAddMany(text: text);
+      return;
+    }
     final link = findLink(text);
     if (link == null) {
       final c = context.colors;
@@ -118,6 +124,7 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
       builder: (_) => AddDownloadModal(
         initialUrl: url,
         fromClipboard: fromClipboard,
+        onSeveral: (text) => _showAddMany(text: text),
         onStart:
             ({
               required url,
@@ -145,6 +152,28 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
                 title: title,
                 scheduled: scheduled,
                 saveAs: saveAs,
+              );
+              setState(() => _tab = _Tab.downloading);
+            },
+      ),
+    );
+  }
+
+  void _showAddMany({String text = ''}) {
+    final downloads = ref.read(downloadsProvider.notifier);
+    showDialog(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => AddManyModal(
+        initialText: text,
+        onStart:
+            ({required urls, required connections, required headers, required scheduled, folder}) {
+              downloads.addMany(
+                urls: urls,
+                connections: connections,
+                headers: headers,
+                scheduled: scheduled,
+                folder: folder,
               );
               setState(() => _tab = _Tab.downloading);
             },

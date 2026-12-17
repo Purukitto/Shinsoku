@@ -60,6 +60,9 @@ struct Active {
 /// Most segments any one download opens.
 pub const MAX_CONNECTIONS: u8 = 32;
 
+/// Most links one [`QueueManager::add_batch`] queues; the app stops at the same.
+pub const MAX_BATCH: usize = 1000;
+
 /// Shared engine state behind `Arc`.
 pub(crate) struct Shared {
     inner: RwLock<Inner>,
@@ -213,51 +216,72 @@ impl QueueManager {
         scheduled: bool,
         save: SaveAs,
     ) -> String {
-        let chosen_name = save.filename.as_deref().and_then(clean_name);
-        let filename = chosen_name
-            .clone()
-            .unwrap_or_else(|| filename_from_url(&url));
-        let (dest_dir, folder_chosen) = chosen_folder(dest_dir, save.folder);
-        let host = host_of(&url);
-        // the Settings count is a default; the Add dialog may pick above it
-        let conns = connections.clamp(1, MAX_CONNECTIONS);
-        self.insert(DownloadItem {
-            id: Uuid::new_v4().to_string(),
+        let item = http_item(
             url,
-            filename: filename.clone(),
-            dest_path: join_path(&dest_dir, &filename),
             dest_dir,
-            total_bytes: 0,
-            downloaded_bytes: 0,
-            speed_bps: 0,
-            peak_bps: 0,
-            status: DownloadStatus::Queued,
-            connections: conns,
-            segments: vec![],
-            speed_history: vec![0; HISTORY_LEN],
-            added_at_ms: chrono::Utc::now().timestamp_millis(),
-            mime_type: None,
-            resumable: false,
-            host,
-            file_type: classify(&filename, None),
-            error: None,
-            completed_at_ms: None,
+            connections,
             headers,
-            expected_checksum: expected_checksum.filter(|s| !s.trim().is_empty()),
-            checksum: None,
-            checksum_algo: None,
-            checksum_verified: None,
-            kind: DownloadKind::Http,
-            segment_total: 0,
-            segment_done: 0,
-            retry_count: 0,
+            expected_checksum,
             scheduled,
-            link_expired: false,
-            chosen_name,
-            folder_chosen,
-            on_conflict: save.on_conflict,
-            skipped: false,
-        })
+            save,
+        );
+        self.insert(item)
+    }
+
+    /// Queue many links in one step, in the order given: the first starts first.
+    /// `.m3u8` links are queued as streams, links that aren't http(s) are left
+    /// out, and past [`MAX_BATCH`] the rest are. Links that share a file name are
+    /// all kept, as `name (1)` and so on, whatever the name rule.
+    pub fn add_batch(
+        &self,
+        urls: Vec<String>,
+        dest_dir: String,
+        connections: u8,
+        headers: Vec<(String, String)>,
+        scheduled: bool,
+        folder: Option<String>,
+    ) -> Vec<String> {
+        let hls_conns = self.shared.max_connections.load(Ordering::Relaxed).max(1);
+        let save = SaveAs {
+            filename: None,
+            folder,
+            on_conflict: None,
+        };
+        let mut items: Vec<DownloadItem> = urls
+            .into_iter()
+            .filter(|u| is_web_link(u))
+            .take(MAX_BATCH)
+            .map(|url| {
+                let dest_dir = dest_dir.clone();
+                let headers = headers.clone();
+                if hls::is_playlist_url(&url) {
+                    hls_item(
+                        url,
+                        dest_dir,
+                        headers,
+                        None,
+                        scheduled,
+                        save.clone(),
+                        hls_conns,
+                    )
+                } else {
+                    let save = save.clone();
+                    http_item(url, dest_dir, connections, headers, None, scheduled, save)
+                }
+            })
+            .collect();
+        // otherwise Replace would have them write over each other, and Skip
+        // would keep only the first
+        let mut names: HashMap<String, usize> = HashMap::new();
+        for it in &items {
+            *names.entry(same_file_key(&it.filename)).or_default() += 1;
+        }
+        for it in &mut items {
+            if names[&same_file_key(&it.filename)] > 1 {
+                it.on_conflict = Some(NameConflict::Rename);
+            }
+        }
+        self.insert_all(items)
     }
 
     /// Queue an HLS (M3U8) download. `url` is the playlist; the engine fetches it,
@@ -284,65 +308,34 @@ impl QueueManager {
         scheduled: bool,
         save: SaveAs,
     ) -> String {
-        let named = save
-            .filename
-            .as_deref()
-            .and_then(clean_name)
-            .map(|n| stream_stem(&n).to_string());
-        let filename = hls_filename(&url, named.as_deref().or(title.as_deref()));
-        let (dest_dir, folder_chosen) = chosen_folder(dest_dir, save.folder);
-        let host = host_of(&url);
         let conns = self.shared.max_connections.load(Ordering::Relaxed).max(1);
-        self.insert(DownloadItem {
-            id: Uuid::new_v4().to_string(),
-            url,
-            filename: filename.clone(),
-            dest_path: join_path(&dest_dir, &filename),
-            dest_dir,
-            total_bytes: 0,
-            downloaded_bytes: 0,
-            speed_bps: 0,
-            peak_bps: 0,
-            status: DownloadStatus::Queued,
-            connections: conns,
-            segments: vec![],
-            speed_history: vec![0; HISTORY_LEN],
-            added_at_ms: chrono::Utc::now().timestamp_millis(),
-            mime_type: Some("application/vnd.apple.mpegurl".into()),
-            resumable: true,
-            host,
-            file_type: "video".into(),
-            error: None,
-            completed_at_ms: None,
-            headers,
-            expected_checksum: None,
-            checksum: None,
-            checksum_algo: None,
-            checksum_verified: None,
-            kind: DownloadKind::Hls,
-            segment_total: 0,
-            segment_done: 0,
-            retry_count: 0,
-            scheduled,
-            link_expired: false,
-            chosen_name: None,
-            folder_chosen,
-            on_conflict: save.on_conflict,
-            skipped: false,
-        })
+        let item = hls_item(url, dest_dir, headers, title, scheduled, save, conns);
+        self.insert(item)
     }
 
     fn insert(&self, item: DownloadItem) -> String {
-        let id = item.id.clone();
+        self.insert_all(vec![item]).pop().unwrap_or_default()
+    }
+
+    /// Add `items` in order, each above the last (the list is newest first), so
+    /// the first starts first; then start what fits and save once.
+    fn insert_all(&self, items: Vec<DownloadItem>) -> Vec<String> {
+        let ids: Vec<String> = items.iter().map(|it| it.id.clone()).collect();
         {
             let mut inner = self.shared.inner.write().unwrap();
-            inner.order.insert(0, id.clone());
-            inner.items.insert(id.clone(), item);
+            inner.order.splice(0..0, ids.iter().rev().cloned());
+            for item in items {
+                inner.items.insert(item.id.clone(), item);
+            }
         }
-        emit_item(&self.shared, &id);
-        schedule(&self.shared);
-        schedule_persist(&self.shared);
-        id
+        for id in &ids {
+            emit_item(&self.shared, id);
+        }
+        if !ids.is_empty() {
+            schedule(&self.shared);
+            schedule_persist(&self.shared);
+        }
+        ids
     }
 
     /// Where a file named `filename` would be saved, and whether that name is
@@ -1828,6 +1821,128 @@ fn push_history(h: &mut Vec<u64>, v: u64) {
     h.push(v);
 }
 
+/// A new HTTP download, not yet queued. A `save.folder` replaces `dest_dir`,
+/// with no category subfolder.
+#[allow(clippy::too_many_arguments)]
+fn http_item(
+    url: String,
+    dest_dir: String,
+    connections: u8,
+    headers: Vec<(String, String)>,
+    expected_checksum: Option<String>,
+    scheduled: bool,
+    save: SaveAs,
+) -> DownloadItem {
+    let chosen_name = save.filename.as_deref().and_then(clean_name);
+    let filename = chosen_name
+        .clone()
+        .unwrap_or_else(|| filename_from_url(&url));
+    let (dest_dir, folder_chosen) = chosen_folder(dest_dir, save.folder);
+    let host = host_of(&url);
+    // the Settings count is a default; the Add dialog may pick above it
+    let conns = connections.clamp(1, MAX_CONNECTIONS);
+    DownloadItem {
+        id: Uuid::new_v4().to_string(),
+        url,
+        filename: filename.clone(),
+        dest_path: join_path(&dest_dir, &filename),
+        dest_dir,
+        total_bytes: 0,
+        downloaded_bytes: 0,
+        speed_bps: 0,
+        peak_bps: 0,
+        status: DownloadStatus::Queued,
+        connections: conns,
+        segments: vec![],
+        speed_history: vec![0; HISTORY_LEN],
+        added_at_ms: chrono::Utc::now().timestamp_millis(),
+        mime_type: None,
+        resumable: false,
+        host,
+        file_type: classify(&filename, None),
+        error: None,
+        completed_at_ms: None,
+        headers,
+        expected_checksum: expected_checksum.filter(|s| !s.trim().is_empty()),
+        checksum: None,
+        checksum_algo: None,
+        checksum_verified: None,
+        kind: DownloadKind::Http,
+        segment_total: 0,
+        segment_done: 0,
+        retry_count: 0,
+        scheduled,
+        link_expired: false,
+        chosen_name,
+        folder_chosen,
+        on_conflict: save.on_conflict,
+        skipped: false,
+    }
+}
+
+/// A new HLS download, not yet queued. A chosen name replaces `title`; its
+/// extension still follows the stream's segments.
+fn hls_item(
+    url: String,
+    dest_dir: String,
+    headers: Vec<(String, String)>,
+    title: Option<String>,
+    scheduled: bool,
+    save: SaveAs,
+    connections: u8,
+) -> DownloadItem {
+    let named = save
+        .filename
+        .as_deref()
+        .and_then(clean_name)
+        .map(|n| stream_stem(&n).to_string());
+    let filename = hls_filename(&url, named.as_deref().or(title.as_deref()));
+    let (dest_dir, folder_chosen) = chosen_folder(dest_dir, save.folder);
+    let host = host_of(&url);
+    DownloadItem {
+        id: Uuid::new_v4().to_string(),
+        url,
+        filename: filename.clone(),
+        dest_path: join_path(&dest_dir, &filename),
+        dest_dir,
+        total_bytes: 0,
+        downloaded_bytes: 0,
+        speed_bps: 0,
+        peak_bps: 0,
+        status: DownloadStatus::Queued,
+        connections,
+        segments: vec![],
+        speed_history: vec![0; HISTORY_LEN],
+        added_at_ms: chrono::Utc::now().timestamp_millis(),
+        mime_type: Some("application/vnd.apple.mpegurl".into()),
+        resumable: true,
+        host,
+        file_type: "video".into(),
+        error: None,
+        completed_at_ms: None,
+        headers,
+        expected_checksum: None,
+        checksum: None,
+        checksum_algo: None,
+        checksum_verified: None,
+        kind: DownloadKind::Hls,
+        segment_total: 0,
+        segment_done: 0,
+        retry_count: 0,
+        scheduled,
+        link_expired: false,
+        chosen_name: None,
+        folder_chosen,
+        on_conflict: save.on_conflict,
+        skipped: false,
+    }
+}
+
+/// An absolute http(s) link with a host.
+fn is_web_link(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+}
+
 fn host_of(url: &str) -> String {
     url.split('/').nth(2).unwrap_or("").to_string()
 }
@@ -2066,7 +2181,10 @@ fn join_path(dir: &str, name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{clean_name, place, same_file_key, stream_stem, window_open, Placement, EVERY_DAY};
+    use super::{
+        clean_name, is_web_link, place, same_file_key, stream_stem, window_open, Placement,
+        EVERY_DAY,
+    };
     use crate::engine::download::NameConflict;
     use crate::storage::assembler::temp_path;
 
@@ -2192,5 +2310,14 @@ mod tests {
         let third = claimed(place(&dest, NameConflict::Overwrite));
         assert_eq!(third, dir.join("full (2).jpg"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn web_links_need_http_and_a_host() {
+        assert!(is_web_link("https://example.com/a.bin"));
+        assert!(is_web_link("HTTP://example.com"));
+        assert!(!is_web_link("ftp://example.com/a.bin"));
+        assert!(!is_web_link("example.com/a.bin"));
+        assert!(!is_web_link("http://"));
     }
 }

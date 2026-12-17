@@ -15,7 +15,9 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 use shinsoku_core::capture;
-use shinsoku_core::engine::download::{DownloadItem, DownloadStatus, NameConflict, SaveAs};
+use shinsoku_core::engine::download::{
+    DownloadItem, DownloadKind, DownloadStatus, NameConflict, SaveAs,
+};
 use shinsoku_core::engine::orchestrator::{fetch_plan, run_segments, Plan};
 use shinsoku_core::engine::retry::{describe, FetchError, Retry, RetryPolicy};
 use shinsoku_core::engine::throttle::RateLimiter;
@@ -2003,5 +2005,92 @@ async fn stream_keeps_a_chosen_name() {
     let it = manager.get(&id).unwrap();
     assert_eq!(PathBuf::from(&it.dest_path), dir.join("My clip.ts"));
     assert!(tokio::fs::read(&it.dest_path).await.unwrap() == seg0);
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+// ── several links at once ───────────────────────────────────────────────────
+
+/// A batch keeps the order it was given (the first is the oldest, so it starts
+/// first), queues playlists as streams and leaves out what isn't a web link.
+#[tokio::test]
+async fn a_batch_keeps_its_order_and_leaves_out_what_isnt_a_link() {
+    let (manager, dir) = sched_manager("batch_order");
+    set_hours(&manager, false); // scheduled, so nothing starts
+    let urls = [
+        "http://127.0.0.1:9/one.bin",
+        "ftp://127.0.0.1/two.bin",
+        "three.bin",
+        "https://127.0.0.1:9/a/same.jpg",
+        "http://127.0.0.1:9/b/same.jpg",
+        "http://127.0.0.1:9/show.m3u8?t=1",
+    ];
+    let ids = manager.add_batch(
+        urls.iter().map(|u| u.to_string()).collect(),
+        dir.to_string_lossy().to_string(),
+        4,
+        vec![("Referer".into(), "http://127.0.0.1:9/".into())],
+        true,
+        None,
+    );
+    assert_eq!(ids.len(), 4);
+    let items: Vec<DownloadItem> = ids.iter().map(|id| manager.get(id).unwrap()).collect();
+    let names: Vec<&str> = items.iter().map(|it| it.filename.as_str()).collect();
+    assert_eq!(names, ["one.bin", "same.jpg", "same.jpg", "show.ts"]);
+    assert_eq!(items[0].kind, DownloadKind::Http);
+    assert_eq!(items[3].kind, DownloadKind::Hls);
+    assert!(items.iter().all(|it| it.scheduled && it.headers.len() == 1));
+    assert_eq!(items[0].connections, 4);
+    // links that share a name keep both, whatever Settings say
+    let rules: Vec<_> = items.iter().map(|it| it.on_conflict).collect();
+    assert_eq!(
+        rules,
+        [
+            None,
+            Some(NameConflict::Rename),
+            Some(NameConflict::Rename),
+            None
+        ]
+    );
+    // newest first: the last link on top, the first below the rest of the batch
+    let order: Vec<String> = manager.snapshot().into_iter().map(|it| it.id).collect();
+    let mut newest_first = ids.clone();
+    newest_first.reverse();
+    assert_eq!(order, newest_first);
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+/// Files of one name in a batch all arrive, side by side, even when they plan
+/// at the same moment and Settings say to replace.
+#[tokio::test]
+async fn same_names_in_a_batch_are_all_kept() {
+    let data = Arc::new(make_data(80_000));
+    let addr = serve(data.clone()).await;
+    let (manager, dir) = sched_manager("batch_names");
+    manager.set_max_simultaneous(3);
+    manager.set_name_conflict(NameConflict::Overwrite);
+    let old = put_old_file(&dir);
+    let ids = manager.add_batch(
+        ["a", "b", "c"]
+            .iter()
+            .map(|p| format!("http://{addr}/{p}/blob.bin"))
+            .collect(),
+        dir.to_string_lossy().to_string(),
+        2,
+        vec![],
+        false,
+        None,
+    );
+    let mut saved = Vec::new();
+    for id in &ids {
+        assert_eq!(wait_done(&manager, id).await, DownloadStatus::Completed);
+        assert_saved(&manager, id, &data).await;
+        saved.push(PathBuf::from(manager.get(id).unwrap().dest_path));
+    }
+    saved.sort();
+    assert_eq!(
+        saved,
+        ["blob (1).bin", "blob (2).bin", "blob (3).bin"].map(|n| dir.join(n))
+    );
+    assert_eq!(std::fs::read(&old).unwrap(), b"old");
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }

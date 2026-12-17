@@ -7,8 +7,6 @@ import 'engine/download.dart';
 import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `is_hls_url`
-
 /// Create the engine. `db_path` is the JSON store for the download list/history;
 /// an empty string disables persistence (in-memory only).
 ShinsokuEngine createEngine({required String dbPath}) =>
@@ -55,6 +53,27 @@ String addStream({
   title: title,
   scheduled: scheduled,
   saveAs: saveAs,
+);
+
+/// Queue many links in one step, in the order given (the first starts first),
+/// and return their ids. `.m3u8` links are queued as streams; links that
+/// aren't http(s) are left out. `folder` replaces `dest_dir` for all of them.
+List<String> addDownloads({
+  required ShinsokuEngine engine,
+  required List<String> urls,
+  required String destDir,
+  required int connections,
+  required List<(String, String)> headers,
+  required bool scheduled,
+  String? folder,
+}) => RustLib.instance.api.crateApiAddDownloads(
+  engine: engine,
+  urls: urls,
+  destDir: destDir,
+  connections: connections,
+  headers: headers,
+  scheduled: scheduled,
+  folder: folder,
 );
 
 /// Where a new download named `filename` would be saved from `dest_dir`, and
