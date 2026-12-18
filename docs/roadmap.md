@@ -52,8 +52,8 @@ beyond that.
 | --- | --- | --- |
 | Offer to download a copied link | Done | On Android, when you come back to the app, since only the app in front may read the clipboard |
 | Take downloads from the browser | Done | Desktop, through the extension. Android, through the share menu, and from apps that hand downloads to a download manager |
-| Import links from a text file or the clipboard | Not started | |
-| Batch download by pattern (`file[1-20].jpg`) | Not started | |
+| Import links from a text file or the clipboard | Done | **Several links** in the Add dialog: paste them, or take them from the clipboard or a text or HTML file. On Android, sharing several links opens it |
+| Batch download by pattern (`file[1-20].jpg`) | Done | `[1-20]`, `[01-20]` and `[a-z]`, as many in one link as you like; up to 1,000 links a batch |
 | Grab every file on a page | Not started | |
 
 ## Video and streams

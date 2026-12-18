@@ -166,7 +166,15 @@ on Android share a link to Shinsoku from any app — probes the URL for its name
 size, then queues it. The name it shows can be changed, and on Windows and Linux
 **Change** picks another folder for that download. When a file with the name is
 already there, the dialog asks whether to keep both or replace it. **Advanced** in the
-Add dialog takes extra request headers and an expected checksum. **Schedule for off-peak** holds the download until off-peak hours
+Add dialog takes extra request headers and an expected checksum.
+
+**Several links** in the Add dialog adds a batch: type or paste links one per line, or
+any text with links in it; **Paste links** and **Open a file** take them from the
+clipboard or a text or HTML file. `[1-20]`, `[01-20]` (with zeros) or `[a-z]` in a link
+makes one link for each value, so `https://example.com/ep[01-12].mp4` is twelve
+downloads. The list shows every link before it starts, repeats left out; up to 1,000
+go in at a time and start in the order given. Pasting several links into Add, or
+sharing them on Android, opens it. **Schedule for off-peak** holds the download until off-peak hours
 begin; it stops when they end and carries on the next time. A scheduled download's
 **Start now** runs it at once, and **Schedule** on the detail screen schedules one
 already in the list.

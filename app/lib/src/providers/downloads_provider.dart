@@ -292,6 +292,29 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     _refresh();
   }
 
+  /// Queue [urls] in one step, the first to start first; `.m3u8` links go as
+  /// streams. A [folder] replaces the download folder for all of them.
+  Future<void> addMany({
+    required List<String> urls,
+    required int connections,
+    List<(String, String)> headers = const [],
+    bool scheduled = false,
+    String? folder,
+  }) async {
+    final engine = ref.read(engineProvider);
+    final dir = await ref.read(downloadDirProvider.future);
+    rust.addDownloads(
+      engine: engine,
+      urls: urls,
+      destDir: dir,
+      connections: connections,
+      headers: headers,
+      scheduled: scheduled,
+      folder: folder,
+    );
+    _refresh();
+  }
+
   /// Queue an HLS (M3U8) stream; the engine resolves the playlist and downloads
   /// the highest-bitrate variant. Connection count is engine-chosen.
   Future<void> addStream({

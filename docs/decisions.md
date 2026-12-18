@@ -238,7 +238,8 @@ scope unless added later.
   closes asynchronously, so a restart could find the port still taken, bind the next
   one and unpair the extension. The picker is `file_selector_windows` and
   `file_selector_linux` called through the platform interface, without the app-facing
-  `file_selector`, whose Android, iOS and web halves would ship unused. Android keeps
+  `file_selector`, whose iOS and web halves would ship unused (the Android half came
+  later, for opening a file of links). Android keeps
   `Download/Shinsoku` for now: the engine writes by path, and the system folder
   picker hands back a document URI, so a choice there means mapping that URI to a
   path the app may write, which only works inside shared folders such as Download.
@@ -254,7 +255,20 @@ scope unless added later.
   whole; when another download's partial file has that name, it keeps both instead,
   since two downloads can't share one. Skip finishes the download, unread, on the file
   already there, marked `skipped`, rather than failing it: retrying would only skip
-  again, and the file the user wanted is there.
+  again, and the file the user wanted is there. A download claims its name by
+  creating its partial file with create-new when it is planned, so two downloads
+  planned at once can't both pick the same free name.
+- **Adding several links** — the app reads the links, the engine adds them. Finding
+  links in text and expanding `[1-20]`, `[01-20]` and `[a-z]` is input handling, like
+  reading one link from shared text (`models/links.dart`), so it runs in Dart, where
+  the dialog can list every link as it is typed without a bridge call per keystroke.
+  The engine's `add_batch` then queues the list under one lock, saves once and starts
+  them in the order given. Links in one batch whose names match always keep both, as
+  `name (n)`, whatever **When a name is taken** says: a series like
+  `photos/[1-20]/full.jpg` would otherwise replace or skip its own files. A batch
+  stops at 1,000 links (`MAX_BATCH`, mirrored in the app), which keeps the store and
+  the list a size that stays quick. **Open a file** uses `file_selector_android` on
+  Android, through the same platform interface as the desktop pickers.
 - **CI/CD** — GitHub Actions. `ci.yml`: version check (Ubuntu), Rust fmt, clippy and
   tests (Ubuntu), Flutter format check, analyze and tests (Windows), a Linux build
   that launches under Xvfb (Ubuntu), and debug APKs of both Android flavors, checking

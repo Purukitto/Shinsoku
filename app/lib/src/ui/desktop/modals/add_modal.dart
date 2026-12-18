@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../models/download_item.dart';
 import '../../../models/format.dart';
-import '../../../models/off_peak.dart';
+import '../../../models/links.dart';
 import '../../../platform.dart';
 import '../../../providers/downloads_provider.dart';
 import '../../../providers/settings_provider.dart';
@@ -15,10 +15,9 @@ import '../../../theme/text_styles.dart';
 import '../../widgets/bolt_icon.dart';
 import '../../widgets/ext_chip.dart';
 import '../../widgets/s_btn.dart';
-import '../../widgets/s_toggle.dart';
 import '../../widgets/segmented_control.dart';
-import '../../widgets/volt_slider.dart';
 import '../../widgets/pill.dart';
+import 'add_parts.dart';
 
 FileType _ftype(String s) => switch (s) {
   'video' => FileType.video,
@@ -49,6 +48,7 @@ class AddDownloadModal extends ConsumerStatefulWidget {
     required this.onStartStream,
     this.fromClipboard = false,
     this.initialUrl,
+    this.onSeveral,
   });
 
   final void Function({
@@ -76,6 +76,10 @@ class AddDownloadModal extends ConsumerStatefulWidget {
   /// it is the link already read from the clipboard, which isn't read again.
   final String? initialUrl;
 
+  /// Opens the dialog for several links, with the text typed or pasted here;
+  /// called once this dialog has closed.
+  final void Function(String text)? onSeveral;
+
   @override
   ConsumerState<AddDownloadModal> createState() => _AddDownloadModalState();
 }
@@ -88,7 +92,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
 
   // advanced: custom request headers + expected checksum
   bool _advanced = false;
-  final List<(TextEditingController, TextEditingController)> _headers = [];
+  final _headers = HeaderList();
   final _checksumCtrl = TextEditingController();
 
   // where it's saved: its name, a folder picked for it (else the default), and
@@ -102,6 +106,9 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
       : rd.NameConflict.rename;
   Timer? _destDebounce;
   int _destAsk = 0;
+
+  // links in the field, when it holds more than one or a pattern
+  int _several = 0;
 
   Timer? _debounce;
   rd.ProbeResult? _probe;
@@ -120,7 +127,11 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
     }
     _ctrl.addListener(_onChanged);
     _nameCtrl.addListener(_onNameChanged);
+    _headers.addListener(_redraw);
+    _checksumCtrl.addListener(_redraw);
   }
+
+  void _redraw() => setState(() {});
 
   Future<void> _prefillFromClipboard() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
@@ -137,48 +148,11 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
     _ctrl.dispose();
     _nameCtrl.dispose();
     _checksumCtrl.dispose();
-    for (final h in _headers) {
-      h.$1.dispose();
-      h.$2.dispose();
-    }
+    _headers.dispose();
     super.dispose();
   }
 
-  List<(String, String)> _collectHeaders() {
-    final out = <(String, String)>[];
-    for (final h in _headers) {
-      final name = h.$1.text.trim();
-      if (name.isEmpty) continue;
-      out.add((name, h.$2.text.trim()));
-    }
-    return out;
-  }
-
-  bool get _hasAdvanced => _collectHeaders().isNotEmpty || _checksumCtrl.text.trim().isNotEmpty;
-
-  Widget _advancedDisclosure() {
-    final c = context.colors;
-    return InkWell(
-      onTap: () => setState(() => _advanced = !_advanced),
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          children: [
-            Icon(
-              _advanced ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-              size: 18,
-              color: c.mid,
-            ),
-            const SizedBox(width: 6),
-            Text('Advanced', style: c.text.uiBase(color: c.mid).copyWith(fontSize: 13)),
-            const Spacer(),
-            if (!_advanced && _hasAdvanced) Text('Set', style: c.text.uiSm(color: c.accent)),
-          ],
-        ),
-      ),
-    );
-  }
+  bool get _hasAdvanced => _headers.collect().isNotEmpty || _checksumCtrl.text.trim().isNotEmpty;
 
   Widget _advancedSection() {
     final c = context.colors;
@@ -187,111 +161,16 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Request headers', style: c.text.fieldLabel()),
-          const SizedBox(height: 4),
-          Text(
-            'Sent with every request — e.g. Cookie, Referer, Authorization.',
-            style: c.text.monoSm(color: c.low).copyWith(fontSize: 11),
-          ),
-          const SizedBox(height: 10),
-          for (var i = 0; i < _headers.length; i++) _headerRow(i),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: SBtn(
-              kind: BtnKind.ghost,
-              size: BtnSize.sm,
-              icon: Icons.add_rounded,
-              onPressed: () =>
-                  setState(() => _headers.add((TextEditingController(), TextEditingController()))),
-              child: const Text('Add header'),
-            ),
-          ),
+          HeaderFields(headers: _headers),
           const SizedBox(height: 18),
           Text('Expected checksum', style: c.text.fieldLabel()),
           const SizedBox(height: 8),
-          _miniField(_checksumCtrl, 'SHA-256 or MD5 hex — verified after download'),
-        ],
-      ),
-    );
-  }
-
-  Widget _headerRow(int i) {
-    final h = _headers[i];
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        children: [
-          Expanded(flex: 4, child: _miniField(h.$1, 'Header')),
-          const SizedBox(width: 8),
-          Expanded(flex: 6, child: _miniField(h.$2, 'Value')),
-          const SizedBox(width: 2),
-          SIconBtn(
-            icon: Icons.close_rounded,
-            size: 34,
-            tooltip: 'Remove',
-            onPressed: () => setState(() {
-              h.$1.dispose();
-              h.$2.dispose();
-              _headers.removeAt(i);
-            }),
+          SmallField(
+            controller: _checksumCtrl,
+            hint: 'SHA-256 or MD5 hex — verified after download',
           ),
         ],
       ),
-    );
-  }
-
-  Widget _miniField(TextEditingController ctrl, String hint) {
-    final c = context.colors;
-    return Container(
-      height: 40,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: c.input,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: c.line),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: TextField(
-        controller: ctrl,
-        style: c.text.monoBase().copyWith(fontSize: 12),
-        onChanged: (_) => setState(() {}),
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: c.text.monoBase(color: c.low).copyWith(fontSize: 12),
-          border: InputBorder.none,
-          isDense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-    );
-  }
-
-  /// The slider sits beside its label, or below it on a phone.
-  Widget _connections(bool compact) {
-    final c = context.colors;
-    final label = Text(
-      'Parallel connections',
-      style: c.text.uiBase(color: c.mid).copyWith(fontSize: 13),
-    );
-    final slider = VoltSlider(
-      value: _conns,
-      min: 1,
-      max: 16,
-      onChanged: (v) => setState(() => _conns = v),
-      suffix: '×',
-    );
-    if (compact) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [label, const SizedBox(height: 8), slider],
-      );
-    }
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        label,
-        SizedBox(width: 230, child: slider),
-      ],
     );
   }
 
@@ -304,14 +183,38 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
   bool get _isHls => _probe?.mimeType == 'application/vnd.apple.mpegurl';
 
   void _onChanged() {
-    setState(() {}); // refresh button/placeholder state
+    final text = _ctrl.text.trim();
+    final several = widget.onSeveral == null || !(text.contains(_gap) || hasPattern(text))
+        ? 0
+        : scanLinks(text).links.length;
+    setState(() => _several = several > 1 ? several : 0);
     _scheduleProbe();
+  }
+
+  /// To the dialog for several links, with [text].
+  void _toSeveral(String text) {
+    Navigator.pop(context);
+    widget.onSeveral!(text);
+  }
+
+  /// Ctrl+V of several links opens the dialog for them. Anything else is
+  /// pasted as usual, without line breaks, as a one-line field does.
+  Future<void> _paste() async {
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    if (!mounted || text.isEmpty) return;
+    if (widget.onSeveral != null && scanLinks(text).links.length > 1) {
+      _toSeveral(text);
+      return;
+    }
+    final v = _ctrl.value;
+    final at = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: v.text.length);
+    _ctrl.value = v.replaced(at, text.replaceAll(_lineBreak, ''));
   }
 
   void _scheduleProbe() {
     _debounce?.cancel();
     final url = _ctrl.text.trim();
-    if (!_isUrl) {
+    if (!_isUrl || _several > 0) {
       setState(() {
         _probe = null;
         _error = null;
@@ -521,6 +424,56 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
     );
   }
 
+  Widget _linkField(SColors c) => TextField(
+    controller: _ctrl,
+    autofocus: true,
+    style: c.text.monoBase().copyWith(fontSize: 12.5),
+    decoration: InputDecoration(
+      hintText: 'Paste a URL (http/https)…',
+      hintStyle: c.text.monoBase(color: c.low).copyWith(fontSize: 12.5),
+      border: InputBorder.none,
+      isDense: true,
+      contentPadding: EdgeInsets.zero,
+    ),
+  );
+
+  Widget _severalButton() => SBtn(
+    kind: BtnKind.plain,
+    size: BtnSize.sm,
+    icon: Icons.playlist_add_rounded,
+    onPressed: () => _toSeveral(_ctrl.text.trim()),
+    child: const Text('Several links'),
+  );
+
+  /// In place of the file card when the field holds several links.
+  Widget _severalOffer(SColors c) => Container(
+    height: 78,
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: c.line),
+    ),
+    child: Row(
+      children: [
+        Icon(Icons.playlist_add_rounded, size: 18, color: c.mid),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            '${fmtCount(_several)} links in this text',
+            style: c.text.uiBase(),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        SBtn(
+          kind: BtnKind.solid,
+          size: BtnSize.sm,
+          onPressed: () => _toSeveral(_ctrl.text.trim()),
+          child: const Text('Add them all'),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -554,6 +507,11 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                   const SizedBox(width: 10),
                   Text('New download', style: c.text.uiLg()),
                   const Spacer(),
+                  // a phone has it under the link instead
+                  if (widget.onSeveral != null && !compact) ...[
+                    _severalButton(),
+                    const SizedBox(width: 4),
+                  ],
                   SIconBtn(icon: Icons.close_rounded, onPressed: () => Navigator.pop(context)),
                 ],
               ),
@@ -602,17 +560,13 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                           Icon(Icons.link_rounded, size: 16, color: c.low),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: TextField(
-                              controller: _ctrl,
-                              autofocus: true,
-                              style: c.text.monoBase().copyWith(fontSize: 12.5),
-                              decoration: InputDecoration(
-                                hintText: 'Paste a URL (http/https)…',
-                                hintStyle: c.text.monoBase(color: c.low).copyWith(fontSize: 12.5),
-                                border: InputBorder.none,
-                                isDense: true,
-                                contentPadding: EdgeInsets.zero,
-                              ),
+                            child: CallbackShortcuts(
+                              bindings: {
+                                if (isDesktop && widget.onSeveral != null)
+                                  const SingleActivator(LogicalKeyboardKey.keyV, control: true):
+                                      _paste,
+                              },
+                              child: _linkField(c),
                             ),
                           ),
                           if (_probing)
@@ -624,7 +578,10 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    if (widget.onSeveral != null && compact)
+                      Align(alignment: Alignment.centerRight, child: _severalButton())
+                    else
+                      const SizedBox(height: 16),
                     if (ready) ...[
                       Container(
                         padding: const EdgeInsets.all(16),
@@ -699,6 +656,8 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                         ),
                       ),
                       if (_dest case final dest? when dest.taken) _takenNotice(dest),
+                    ] else if (_several > 0) ...[
+                      _severalOffer(c),
                     ] else ...[
                       Container(
                         height: 78,
@@ -717,34 +676,20 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                       ),
                     ],
                     const SizedBox(height: 16),
-                    if (!_isHls) ...[_connections(compact), const SizedBox(height: 10)],
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            'Schedule for off-peak',
-                            style: c.text.uiBase(color: c.mid).copyWith(fontSize: 13),
-                          ),
-                        ),
-                        SToggle(
-                          value: _scheduled,
-                          onChanged: (v) => setState(() => _scheduled = v),
-                        ),
-                      ],
-                    ),
-                    if (_scheduled) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        scheduleHint(
-                          ref.watch(settingsProvider.select((s) => s.offPeakHours)),
-                          DateTime.now(),
-                        ),
-                        style: c.text.monoSm(color: c.low).copyWith(fontSize: 11),
-                      ),
+                    if (!_isHls) ...[
+                      ConnectionsField(value: _conns, onChanged: (v) => setState(() => _conns = v)),
+                      const SizedBox(height: 10),
                     ],
+                    ScheduleField(
+                      value: _scheduled,
+                      onChanged: (v) => setState(() => _scheduled = v),
+                    ),
                     const SizedBox(height: 10),
-                    _advancedDisclosure(),
+                    AdvancedToggle(
+                      open: _advanced,
+                      set: _hasAdvanced,
+                      onTap: () => setState(() => _advanced = !_advanced),
+                    ),
                     if (_advanced) _advancedSection(),
                     const SizedBox(height: 22),
                     Row(
@@ -770,7 +715,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                                     if (_isHls) {
                                       widget.onStartStream(
                                         url: url,
-                                        headers: _collectHeaders(),
+                                        headers: _headers.collect(),
                                         title: null,
                                         scheduled: _scheduled,
                                         saveAs: _saveAs(probe),
@@ -780,7 +725,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                                       widget.onStart(
                                         url: url,
                                         connections: _conns.round(),
-                                        headers: _collectHeaders(),
+                                        headers: _headers.collect(),
                                         expectedChecksum: cs.isEmpty ? null : cs,
                                         scheduled: _scheduled,
                                         saveAs: _saveAs(probe),
@@ -803,3 +748,6 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
     );
   }
 }
+
+final _gap = RegExp(r'\s');
+final _lineBreak = RegExp(r'[\r\n]');

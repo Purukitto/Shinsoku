@@ -55,6 +55,15 @@ pub enum Playlist {
     Media(MediaPlaylist),
 }
 
+/// Whether `url` names an HLS playlist (`.m3u8`, before any query or fragment).
+pub fn is_playlist_url(url: &str) -> bool {
+    url.split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase()
+        .ends_with(".m3u8")
+}
+
 /// Parse a playlist, resolving URIs against `base` (the playlist's own URL).
 pub fn parse(text: &str, base: &Url) -> Result<Playlist> {
     if !text.contains("#EXTM3U") {

@@ -19,6 +19,7 @@ import 'package:shinsoku/src/services/autostart_service.dart';
 import 'package:shinsoku/src/services/capture_service.dart';
 import 'package:shinsoku/src/services/extension_installer.dart';
 import 'package:shinsoku/src/services/settings_service.dart';
+import 'package:shinsoku/src/ui/desktop/modals/add_many_modal.dart';
 import 'package:shinsoku/src/ui/desktop/modals/add_modal.dart';
 import 'package:shinsoku/src/ui/desktop/modals/pair_prompt.dart';
 import 'package:shinsoku/src/ui/desktop/screens/active_screen.dart';
@@ -85,6 +86,17 @@ class _FakeDownloads extends DownloadsNotifier {
 
   @override
   rust.LinkWait? linkWait() => wait;
+
+  final List<List<String>> addedMany = [];
+
+  @override
+  Future<void> addMany({
+    required List<String> urls,
+    required int connections,
+    List<(String, String)> headers = const [],
+    bool scheduled = false,
+    String? folder,
+  }) async => addedMany.add(urls);
 }
 
 /// Update state fixed in place: no GitHub, no files.
@@ -1409,6 +1421,217 @@ void main() {
 
     await tester.tap(find.bySemanticsLabel('Install version 0.6.0'));
     expect(update.installs, 1);
+  });
+
+  group('Several links', () {
+    /// Opens the dialog for several links, starting with [text]. Returns what
+    /// its start button passed on.
+    Future<List<({List<String> urls, int connections, bool scheduled})>> openMany(
+      WidgetTester tester, {
+      String text = '',
+    }) async {
+      tester.view.physicalSize = const Size(1400, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final started = <({List<String> urls, int connections, bool scheduled})>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsProvider.overrideWith(
+              () => _FakeSettings(const AppSettings(maxConnections: 6)),
+            ),
+            downloadDirProvider.overrideWith((ref) async => '/dl'),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => AddManyModal(
+                    initialText: text,
+                    onStart:
+                        ({
+                          required urls,
+                          required connections,
+                          required headers,
+                          required scheduled,
+                          folder,
+                        }) => started.add((
+                          urls: urls,
+                          connections: connections,
+                          scheduled: scheduled,
+                        )),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      return started;
+    }
+
+    testWidgets('lists the links in what is typed, a series spelled out', (tester) async {
+      final started = await openMany(tester);
+      expect(find.text('No links yet'), findsOneWidget);
+      expect(find.text('Download'), findsOneWidget);
+
+      await tester.enterText(
+        find.byType(TextField),
+        'https://e.com/p[1-3].jpg\nsee https://e.com/clip.m3u8, and https://e.com/p2.jpg',
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('4 links · 1 repeated'), findsOneWidget);
+      expect(find.text('p1.jpg'), findsOneWidget);
+      expect(find.text('clip.ts'), findsOneWidget);
+      expect(find.text('Stream'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Leave out').first);
+      await tester.pump();
+      expect(find.text('3 links · 1 repeated · 1 left out'), findsOneWidget);
+      expect(find.text('p1.jpg'), findsNothing);
+      await tester.tap(find.text('Put back'));
+      await tester.pump();
+      expect(find.text('p1.jpg'), findsOneWidget);
+
+      await tester.tap(find.text('Download 4 files'));
+      await tester.pump();
+      expect(started.single.urls, [
+        'https://e.com/p1.jpg',
+        'https://e.com/p2.jpg',
+        'https://e.com/p3.jpg',
+        'https://e.com/clip.m3u8',
+      ]);
+      expect(started.single.connections, 6);
+      expect(started.single.scheduled, isFalse);
+      await tester.pumpAndSettle();
+      expect(find.byType(AddManyModal), findsNothing);
+    });
+
+    testWidgets('takes the links on the clipboard, one per line', (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+        call,
+      ) async {
+        if (call.method == 'Clipboard.getData') {
+          return {'text': 'Mirrors: https://a.e.com/x.iso (fast) and <https://b.e.com/x.iso>.'};
+        }
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final started = await openMany(tester, text: 'https://e.com/a.zip');
+      await tester.tap(find.text('Paste links'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(
+        field.controller!.text,
+        'https://e.com/a.zip\nhttps://a.e.com/x.iso\nhttps://b.e.com/x.iso\n',
+      );
+      expect(find.text('2 links from the clipboard'), findsOneWidget);
+      // two files called x.iso are both kept
+      expect(find.textContaining('Files with the same name are all kept'), findsOneWidget);
+
+      await tester.tap(find.byType(SToggle));
+      await tester.pump();
+      await tester.tap(find.text('Schedule 3 downloads'));
+      await tester.pump();
+      expect(started.single.scheduled, isTrue);
+    });
+
+    testWidgets('a long series stops at the most one batch takes', (tester) async {
+      await openMany(tester, text: 'https://e.com/[1-5000].jpg');
+      expect(find.text('1,000 links'), findsOneWidget);
+      expect(find.text('Download 1,000 files'), findsOneWidget);
+      expect(find.textContaining('Takes the first 1,000'), findsOneWidget);
+    });
+
+    testWidgets('the Add dialog hands several links on', (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final handed = <String>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [settingsProvider.overrideWith(() => _FakeSettings())],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => AddDownloadModal(
+                    onStart:
+                        ({
+                          required url,
+                          required connections,
+                          required headers,
+                          expectedChecksum,
+                          required scheduled,
+                          required saveAs,
+                        }) {},
+                    onStartStream:
+                        ({
+                          required url,
+                          required headers,
+                          title,
+                          required scheduled,
+                          required saveAs,
+                        }) {},
+                    onSeveral: handed.add,
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump();
+
+      // a series typed where one link goes
+      await tester.enterText(find.byType(TextField).first, 'https://e.com/ep[1-12].mp4');
+      await tester.pump();
+      expect(find.text('12 links in this text'), findsOneWidget);
+      await tester.tap(find.text('Add them all'));
+      await tester.pumpAndSettle();
+      expect(handed, ['https://e.com/ep[1-12].mp4']);
+      expect(find.byType(AddDownloadModal), findsNothing);
+
+      // or straight from the header
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.tap(find.text('Several links'));
+      await tester.pumpAndSettle();
+      expect(handed, ['https://e.com/ep[1-12].mp4', '']);
+    });
+
+    testWidgets('a shared list of links opens them together', (tester) async {
+      _phone(tester);
+      final shared = ['Parts:\nhttps://e.com/a.part1.rar\nhttps://e.com/a.part2.rar'];
+      _mockLinks(tester, take: () => shared.isEmpty ? null : shared.removeAt(0));
+      final downloads = _FakeDownloads([_running]);
+      await tester.pumpWidget(_phoneShell(downloads));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Several links'), findsOneWidget);
+      expect(find.text('2 links'), findsOneWidget);
+      await tester.ensureVisible(find.text('Download 2 files'));
+      await tester.tap(find.text('Download 2 files'));
+      await tester.pump();
+      expect(downloads.addedMany, [
+        ['https://e.com/a.part1.rar', 'https://e.com/a.part2.rar'],
+      ]);
+    });
   });
 }
 
