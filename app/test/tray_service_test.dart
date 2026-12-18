@@ -55,4 +55,37 @@ void main() {
       'Shinsoku',
     ]);
   });
+
+  test('the quick add key brings the window up, then runs quick add', () async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final window = <String>[];
+    messenger.setMockMethodCallHandler(const MethodChannel('tray_manager'), (_) async => null);
+    messenger.setMockMethodCallHandler(const MethodChannel('window_manager'), (call) async {
+      window.add(call.method);
+      return call.method.startsWith('is') ? false : null;
+    });
+    final asked = <Object?>[];
+    messenger.setMockMethodCallHandler(const MethodChannel('shinsoku/instance'), (call) async {
+      asked.add(call.arguments);
+      return call.method == 'quickAddKey' && call.arguments == true;
+    });
+    final tray = TrayService.instance;
+    await tray.init();
+    var added = 0;
+    tray.onQuickAdd = () => added++;
+
+    expect(await tray.setQuickAddKey(true), isTrue);
+    expect(await tray.setQuickAddKey(false), isFalse);
+    expect(asked, [true, false]);
+
+    // the runner's message on a key press
+    await messenger.handlePlatformMessage(
+      'shinsoku/instance',
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('quickAdd')),
+      (_) {},
+    );
+    expect(window, containsAllInOrder(['show', 'focus']));
+    expect(added, 1);
+    tray.onQuickAdd = null;
+  });
 }

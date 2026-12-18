@@ -103,6 +103,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
   void setClipboardMonitor(bool on) => _set(state.copyWith(clipboardMonitor: on));
 
+  void setQuickAddKey(bool on) => _set(state.copyWith(quickAddKey: on));
+
   void setNotifyWhenDone(bool on) => _set(state.copyWith(notifyWhenDone: on));
 
   void setUploadCap(bool on) => _set(state.copyWith(uploadCap: on));

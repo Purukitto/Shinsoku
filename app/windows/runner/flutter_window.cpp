@@ -65,6 +65,23 @@ bool FlutterWindow::OnCreate() {
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), "shinsoku/instance",
           &flutter::StandardMethodCodec::GetInstance());
+  // Alt+Shift+D from any app: on or off as Settings says. Answers false when
+  // another app already holds the key.
+  instance_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const auto* on = std::get_if<bool>(call.arguments());
+        if (call.method_name() != "quickAddKey" || !on) {
+          result->NotImplemented();
+          return;
+        }
+        ::UnregisterHotKey(GetHandle(), kQuickAddHotkey);
+        const bool held =
+            !*on || ::RegisterHotKey(GetHandle(), kQuickAddHotkey,
+                                     MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 'D');
+        result->Success(flutter::EncodableValue(held));
+      });
   notices_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), "shinsoku/notices",
@@ -106,6 +123,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  ::UnregisterHotKey(GetHandle(), kQuickAddHotkey);
   ::RemovePropW(GetHandle(), kInstanceProp);
   notices::Shutdown();
   notices_channel_ = nullptr;
@@ -123,6 +141,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               LPARAM const lparam) noexcept {
   if (message == ShowMessage() && instance_channel_) {
     instance_channel_->InvokeMethod("show", nullptr);
+    return 0;
+  }
+  if (message == WM_HOTKEY && wparam == kQuickAddHotkey && instance_channel_) {
+    instance_channel_->InvokeMethod("quickAdd", nullptr);
     return 0;
   }
   if (message == kNoticeClickMessage) {

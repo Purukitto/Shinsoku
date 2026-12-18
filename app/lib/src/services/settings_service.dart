@@ -23,6 +23,7 @@ class AppSettings {
     this.nameConflict = NameConflict.rename,
     this.downloadDir = '',
     this.clipboardMonitor = true,
+    this.quickAddKey = true,
     this.notifyWhenDone = true,
     this.uploadCap = true,
     this.uploadLimitMbps = 20,
@@ -50,6 +51,9 @@ class AppSettings {
   /// `downloadDirProvider`).
   final String downloadDir;
   final bool clipboardMonitor;
+
+  /// Alt+Shift+D in any app brings up the Add dialog (Windows).
+  final bool quickAddKey;
 
   /// A notification when a download finishes or fails.
   final bool notifyWhenDone;
@@ -91,6 +95,7 @@ class AppSettings {
     NameConflict? nameConflict,
     String? downloadDir,
     bool? clipboardMonitor,
+    bool? quickAddKey,
     bool? notifyWhenDone,
     bool? uploadCap,
     int? uploadLimitMbps,
@@ -112,6 +117,7 @@ class AppSettings {
     nameConflict: nameConflict ?? this.nameConflict,
     downloadDir: downloadDir ?? this.downloadDir,
     clipboardMonitor: clipboardMonitor ?? this.clipboardMonitor,
+    quickAddKey: quickAddKey ?? this.quickAddKey,
     notifyWhenDone: notifyWhenDone ?? this.notifyWhenDone,
     uploadCap: uploadCap ?? this.uploadCap,
     uploadLimitMbps: uploadLimitMbps ?? this.uploadLimitMbps,
@@ -135,6 +141,7 @@ class AppSettings {
     'nameConflict': nameConflict.name,
     'downloadDir': downloadDir,
     'clipboardMonitor': clipboardMonitor,
+    'quickAddKey': quickAddKey,
     'notifyWhenDone': notifyWhenDone,
     'uploadCap': uploadCap,
     'uploadLimitMbps': uploadLimitMbps,
@@ -161,6 +168,7 @@ class AppSettings {
       nameConflict: NameConflict.values.asNameMap()[m['nameConflict']] ?? d.nameConflict,
       downloadDir: m['downloadDir'] as String? ?? d.downloadDir,
       clipboardMonitor: m['clipboardMonitor'] as bool? ?? d.clipboardMonitor,
+      quickAddKey: m['quickAddKey'] as bool? ?? d.quickAddKey,
       notifyWhenDone: m['notifyWhenDone'] as bool? ?? d.notifyWhenDone,
       uploadCap: m['uploadCap'] as bool? ?? d.uploadCap,
       uploadLimitMbps: m['uploadLimitMbps'] as int? ?? d.uploadLimitMbps,

@@ -12,6 +12,7 @@ import '../../models/off_peak.dart';
 import '../../providers/capture_provider.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/list_provider.dart';
+import '../../providers/quick_add_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/toast_provider.dart';
 import '../../providers/version_provider.dart';
@@ -68,11 +69,15 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     // clipboard-change event — and the platform read runs only while enabled.
     _clipTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) => _pollClipboard());
     _pollClipboard();
+    // holds the quick add key while Settings has it on
+    ref.read(quickAddKeyProvider);
+    TrayService.instance.onQuickAdd = _quickAdd;
   }
 
   @override
   void dispose() {
     _clipTimer?.cancel();
+    if (TrayService.instance.onQuickAdd == _quickAdd) TrayService.instance.onQuickAdd = null;
     _searchFocus.dispose();
     _keysFocus.dispose();
     super.dispose();
@@ -267,6 +272,20 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
             },
       ),
     );
+  }
+
+  /// The quick add key, pressed in any app: the window is up by now. Add
+  /// opens with the copied link, or Several links with several.
+  Future<void> _quickAdd() async {
+    if (!mounted) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
+    if (!mounted) return;
+    if (linkTokens(text).isNotEmpty && scanLinks(text).links.length > 1) {
+      _showAddMany(text: text);
+    } else {
+      _showAddModal(fromClipboard: isLink(text));
+    }
   }
 
   /// What the search box runs, besides downloading a link pasted into it.

@@ -11,6 +11,7 @@ import 'package:shinsoku/src/providers/autostart_provider.dart';
 import 'package:shinsoku/src/providers/capture_provider.dart';
 import 'package:shinsoku/src/providers/downloads_provider.dart';
 import 'package:shinsoku/src/providers/list_provider.dart';
+import 'package:shinsoku/src/providers/quick_add_provider.dart';
 import 'package:shinsoku/src/providers/settings_provider.dart';
 import 'package:shinsoku/src/providers/version_provider.dart';
 import 'package:shinsoku/src/rust/api.dart' as rust;
@@ -19,6 +20,7 @@ import 'package:shinsoku/src/services/autostart_service.dart';
 import 'package:shinsoku/src/services/capture_service.dart';
 import 'package:shinsoku/src/services/extension_installer.dart';
 import 'package:shinsoku/src/services/settings_service.dart';
+import 'package:shinsoku/src/services/tray_service.dart';
 import 'package:shinsoku/src/ui/desktop/desktop_shell.dart';
 import 'package:shinsoku/src/ui/desktop/modals/add_many_modal.dart';
 import 'package:shinsoku/src/ui/desktop/modals/add_modal.dart';
@@ -145,6 +147,9 @@ class _FakeSettings extends SettingsNotifier {
 
   @override
   void setDoneSort(DoneSort order) => state = state.copyWith(doneSort: order);
+
+  @override
+  void setQuickAddKey(bool on) => state = state.copyWith(quickAddKey: on);
 }
 
 /// Records the folders Settings picks, without writing the settings file.
@@ -471,6 +476,41 @@ void main() {
     await tester.pump();
     expect(autostart.set, [true, false]);
     expect(tester.widget<SToggle>(toggle).value, isFalse);
+  });
+
+  testWidgets('Settings turns the quick add key on and off, and says when it is taken', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final settings = _FakeSettings();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(() => settings),
+          quickAddSupportedProvider.overrideWithValue(true),
+          quickAddKeyProvider.overrideWith(_TakenKey.new),
+          captureProvider.overrideWith(() => _FakeCapture(running: false)),
+          autostartServiceProvider.overrideWithValue(_FakeAutostart()),
+          downloadDirProvider.overrideWith((ref) async => '/downloads'),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: SettingsScreen())),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Quick add key'), findsOneWidget);
+    expect(find.textContaining('Another app already uses Alt+Shift+D'), findsOneWidget);
+    final toggle = find.descendant(
+      of: find.ancestor(of: find.text('Quick add key'), matching: find.byType(Row)).first,
+      matching: find.byType(SToggle),
+    );
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(settings.state.quickAddKey, isFalse);
+    expect(find.textContaining('Another app already uses'), findsNothing);
   });
 
   testWidgets('Settings switches the theme', (tester) async {
@@ -1596,6 +1636,29 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
+    testWidgets('the quick add key opens Add with the copied link', (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+        call,
+      ) async {
+        if (call.method == 'Clipboard.getData') return {'text': 'https://example.com/a.zip'};
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await pumpWindow(tester);
+      expect(TrayService.instance.onQuickAdd, isNotNull);
+      TrayService.instance.onQuickAdd!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('New download'), findsOneWidget);
+      expect(find.text('Link detected on your clipboard'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
     testWidgets("an action's own keys work on the selected download", (tester) async {
       String? copied;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
@@ -1906,4 +1969,10 @@ void _mockLinks(
     };
   });
   addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+}
+
+/// The quick add key, held by another app.
+class _TakenKey extends QuickAddKeyNotifier {
+  @override
+  bool? build() => false;
 }

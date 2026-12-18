@@ -223,6 +223,7 @@ How the app looks, and the rules a new screen follows, are in
 | Categorize | Sorts finished files into `Videos`, `Images`, `Documents`, `Music`, `Programs`, `Compressed` or `Other`. A folder picked in the Add dialog gets no subfolder. |
 | When a name is taken | Keep both (the new file saves as `file (1).ext`, the default), replace the old file once the new one finishes, or skip the download and keep the old file. |
 | Clipboard monitor | Offers to download a copied `http(s)` link; on Android, when you come back to Shinsoku. |
+| Quick add key | Windows: Alt+Shift+D in any app brings up Add with the link you copied, or Several links for more than one. On by default. |
 | Browser integration | Starts the capture server the extension talks to. Off until you turn it on. |
 | Start with Windows | Opens Shinsoku in the tray when you sign in, so scheduled downloads run on their own. Off until you turn it on. |
 | Notifications | Says when a download finishes or fails. A finished file's notification has **Open** and **Show in folder**; downloads that end together share one. |

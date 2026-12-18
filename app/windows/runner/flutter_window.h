@@ -28,6 +28,9 @@ class FlutterWindow : public Win32Window {
   // Message a click on one of the app's toasts posts to the window.
   static constexpr UINT kNoticeClickMessage = WM_APP + 1;
 
+  // Id of the quick add key (Alt+Shift+D) registered with RegisterHotKey.
+  static constexpr int kQuickAddHotkey = 1;
+
  protected:
   // Win32Window:
   bool OnCreate() override;

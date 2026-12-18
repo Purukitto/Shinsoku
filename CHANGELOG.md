@@ -37,6 +37,10 @@ the entry is marked **Breaking** under **Changed**.
   Enter opens the Add dialog with it; paste several, or a series like `ep[1-12].mp4`,
   and it opens **Several links** with them. On a phone, a link typed into the search
   is offered for download in the same way.
+- **Quick add key** (Windows): **Alt+Shift+D** in any app brings Shinsoku up with the
+  Add dialog and the link you copied in it, or **Several links** when you copied more
+  than one, even while Shinsoku sits in the tray. On by default; turn it off under
+  **Settings → Capture**, which also says when another app already uses the key.
 
 ### Changed
 
