@@ -189,6 +189,22 @@ shows only running, waiting, paused or failed downloads, and **Storage** shows t
 space on the drive downloads go to. On Windows and Linux, clicking a download opens it
 in a pane beside the list.
 
+On desktop the Downloading list works from the keyboard. The arrow keys pick a
+download and open it in the pane; **Enter** does its main action (pause, resume,
+retry, start now) and **Esc** closes the pane. **Ctrl+K** lists every action for it,
+and you can type to narrow the list. Each action also has keys of its own:
+
+| Keys | Does |
+| --- | --- |
+| Ctrl+Shift+O | Show in folder |
+| Ctrl+Shift+C | Copy link |
+| Ctrl+R | Refresh link |
+| Ctrl+T | Run in off-peak hours, or as soon as it can |
+| Ctrl+Del | Remove |
+
+The status bar says what Enter and Ctrl+K will do. On a phone, a long press on a
+download lists the same actions.
+
 How the app looks, and the rules a new screen follows, are in
 [docs/design.md](docs/design.md).
 

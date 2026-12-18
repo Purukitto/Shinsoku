@@ -1,12 +1,14 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../models/download_item.dart';
 import '../../../models/format.dart';
+import '../../../platform.dart';
 import '../../../providers/downloads_provider.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/text_styles.dart';
+import '../../download_actions.dart';
 import '../../widgets/ext_chip.dart';
+import '../../widgets/key_caps.dart';
 import '../../widgets/s_btn.dart';
 import '../../widgets/s_menu.dart';
 import '../../widgets/volt_bar.dart';
@@ -326,7 +328,8 @@ class _DownloadRowState extends ConsumerState<DownloadRow> {
   }
 }
 
-/// The ⋯ on an unfinished download: what isn't worth a button of its own.
+/// The ⋯ on an unfinished download: the actions from Ctrl K after the main
+/// one, which has a button of its own, with their keys.
 class DownloadMoreButton extends ConsumerWidget {
   const DownloadMoreButton({super.key, required this.item, this.size = 28});
 
@@ -335,8 +338,6 @@ class DownloadMoreButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final it = item;
-    final notifier = ref.read(downloadsProvider.notifier);
     return Builder(
       builder: (anchor) => SIconBtn(
         icon: Icons.more_horiz_rounded,
@@ -344,33 +345,25 @@ class DownloadMoreButton extends ConsumerWidget {
         tooltip: 'More',
         onPressed: () async {
           final c = anchor.colors;
-          final picked = await showSMenu<String>(anchor, [
-            if (it.status == DownloadStatus.paused)
-              const SMenuItem('refresh', 'Refresh link', icon: Icons.link_rounded),
-            if (!it.linkExpired)
-              SMenuItem(
-                'schedule',
-                it.scheduled ? 'Run as soon as it can' : 'Run in off-peak hours',
-                icon: Icons.schedule_rounded,
-              ),
-            const SMenuItem('copy', 'Copy link', icon: Icons.content_copy_rounded),
-            null,
-            SMenuItem('remove', 'Remove', icon: Icons.close_rounded, color: c.danger),
-          ]);
-          if (!anchor.mounted) return;
-          switch (picked) {
-            case 'refresh':
-              showRefreshLinkModal(anchor, it.id);
-            case 'schedule':
-              notifier.setScheduled(it.id, !it.scheduled);
-            case 'copy':
-              Clipboard.setData(ClipboardData(text: it.url));
-              ScaffoldMessenger.maybeOf(
-                anchor,
-              )?.showSnackBar(const SnackBar(content: Text('Link copied')));
-            case 'remove':
-              notifier.remove(it.id);
+          final actions = downloadActions(item, ref).skip(1).toList();
+          while (actions.isNotEmpty && actions.first == null) {
+            actions.removeAt(0);
           }
+          final picked = await showSMenu<DownloadAction>(anchor, [
+            for (final a in actions)
+              a == null
+                  ? null
+                  : SMenuItem(
+                      a,
+                      a.label,
+                      icon: a.icon,
+                      color: a.danger ? c.danger : null,
+                      trailing: isCompact(anchor) || a.keys == null
+                          ? null
+                          : keysOf(a.keys!).join(' '),
+                    ),
+          ]);
+          if (picked != null && anchor.mounted) picked.run(anchor);
         },
       ),
     );

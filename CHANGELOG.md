@@ -22,6 +22,15 @@ the entry is marked **Breaking** under **Changed**.
   batch, in the folder, with the connections, schedule and request headers you pick.
   They start in the order given. Pasting several links into the Add dialog, or
   sharing them to Shinsoku on Android, opens it.
+- **Work the Downloading list from the keyboard.** The arrow keys pick a download and
+  open it in the pane, Enter does its main action (pause, resume, retry, start now, get
+  a new link) and Esc closes the pane. **Ctrl K** opens every action for it in one
+  list you can type to narrow, each with its own keys: **Ctrl Shift O** shows it in its
+  folder, **Ctrl Shift C** copies its link, **Ctrl R** refreshes the link, **Ctrl T**
+  moves it in or out of off-peak hours and **Ctrl Del** removes it. The status bar
+  says what Enter and Ctrl K will do, and short news such as "Link copied" shows
+  there too. The ⋯ menu lists the same actions with their keys. On Android, a long
+  press on a download opens the same list.
 
 ### Fixed
 

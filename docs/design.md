@@ -58,7 +58,7 @@ list items, menus and segmented controls; **12** for cards, dialogs and panels; 
 **pill** for search, chips and status pills.
 
 Sizes: desktop table rows 56 px (68 when the bar moves under the name), phone rows
-76, sidebar lines 34, the top bar 52, the status bar 28. Pages are padded 24 on
+76, sidebar lines 34, the top bar 52, the status bar 30. Pages are padded 24 on
 desktop and 16 on a phone. Touch targets on a phone are at least 44 px.
 
 ## Layout
@@ -66,7 +66,17 @@ desktop and 16 on a phone. Touch targets on a phone are at least 44 px.
 **Desktop.** One top bar holds the logo, the search pill (Ctrl+F), Add URL and the
 window buttons; its empty parts move the window. Under it: the sidebar (the two
 lists, By state, the Library, storage, Settings), the page, and for a selected
-download a pane on the right. A status bar runs along the bottom.
+download a pane on the right. A status bar runs along the bottom: what is going on
+at the left, and for the selected download what Enter does and **Actions Ctrl K**
+at the right, each with its keys in caps. Short news ("Link copied") takes its left
+end for a few seconds instead of a snack bar.
+
+**Keys.** Every action on a download has one list (`downloadActions`): its main one
+first (what Enter does), the rest in groups. Ctrl K shows that list over the right
+end of the status bar, the ⋯ menu shows it after the main action, and on a phone a
+long press shows it as a sheet. A new action goes in that list, with its keys, and
+appears in all of them. Keys act only while nothing else takes them: never while a
+text field has focus.
 
 **A page** starts with `PageHeader`: the title and a count in the heading font, one
 summary line under them ("4 running at 67.4 MB/s · 1 paused"), and its tools on the
@@ -97,6 +107,8 @@ single column as the desktop pane.
 | `NoMatches` | In place of a list a search or filter left empty |
 | `showSMenu` | A menu under the control that opened it |
 | `SSearchInput`, `SSegmented`, `SToggle`, `VoltSlider` | Inputs |
+| `KeyCaps` | Keys in small outlined caps, after an action or a hint |
+| `showActionPanel` | Ctrl K: one download's actions, narrowed as you type |
 | `VoltBar`, `ExtChip`, `ShinsokuLogo` | Progress, a file's kind, the mark |
 
 ## Writing

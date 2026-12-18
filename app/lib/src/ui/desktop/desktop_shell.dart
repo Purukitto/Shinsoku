@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
+import '../../models/download_item.dart';
 import '../../models/format.dart';
 import '../../models/links.dart';
 import '../../models/list_query.dart';
@@ -11,10 +12,13 @@ import '../../providers/capture_provider.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/list_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../providers/toast_provider.dart';
 import '../../providers/version_provider.dart';
 import '../../services/tray_service.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
+import '../download_actions.dart';
+import '../widgets/key_caps.dart';
 import '../widgets/list_tools.dart';
 import '../widgets/logo.dart';
 import '../widgets/s_btn.dart';
@@ -25,6 +29,7 @@ import 'screens/completed_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/empty_screen.dart';
 import 'modals/add_many_modal.dart';
+import 'modals/action_panel.dart';
 import 'modals/add_modal.dart';
 import 'modals/pair_prompt.dart';
 
@@ -51,6 +56,9 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   String? _lastClip;
   final _searchFocus = FocusNode(debugLabel: 'search');
 
+  /// The window's own focus: where the list's keys work.
+  final _keysFocus = FocusNode(debugLabel: 'list keys');
+
   @override
   void initState() {
     super.initState();
@@ -65,6 +73,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   void dispose() {
     _clipTimer?.cancel();
     _searchFocus.dispose();
+    _keysFocus.dispose();
     super.dispose();
   }
 
@@ -105,7 +114,89 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     if (_view == _DesktopView.settings) _navigate(_DesktopView.active);
   }
 
-  void _select(String id) => setState(() => _selectedId = id);
+  void _select(String id) {
+    setState(() => _selectedId = id);
+    // the list's keys work again after a click on a row
+    _keysFocus.requestFocus();
+  }
+
+  /// The selected download, while Downloading shows it.
+  DownloadItem? get _selected {
+    final id = _selectedId;
+    if (id == null || _view != _DesktopView.active) return null;
+    for (final it in ref.read(downloadsProvider)) {
+      if (it.id == id) return it;
+    }
+    return null;
+  }
+
+  /// Ctrl K: every action for the selected download; with none selected, the
+  /// search box, where the commands are.
+  void _openActions() {
+    final it = _selected;
+    if (it == null) {
+      _focusSearch();
+      return;
+    }
+    showActionPanel(context, title: it.name, actions: downloadActions(it, ref));
+  }
+
+  /// Up or down the Downloading list by [step]; from nothing selected, the
+  /// first or last download.
+  void _moveSelection(int step) {
+    final ids = ref.read(visibleDownloadIdsProvider);
+    if (ids.isEmpty) return;
+    final at = _selectedId == null ? -1 : ids.indexOf(_selectedId!);
+    final next = at < 0 ? (step > 0 ? 0 : ids.length - 1) : (at + step).clamp(0, ids.length - 1);
+    setState(() => _selectedId = ids[next]);
+  }
+
+  /// Whether the keyboard is typing into a text field just now.
+  static bool get _typing {
+    final at = FocusManager.instance.primaryFocus?.context;
+    return at != null &&
+        (at.widget is EditableText || at.findAncestorWidgetOfExactType<EditableText>() != null);
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final keys = HardwareKeyboard.instance;
+    bool hit(SingleActivator a) => a.accepts(e, keys);
+    if (hit(const SingleActivator(LogicalKeyboardKey.keyF, control: true))) {
+      _focusSearch();
+      return KeyEventResult.handled;
+    }
+    if (hit(_actionsKey)) {
+      _openActions();
+      return KeyEventResult.handled;
+    }
+    // the rest only where nothing else takes keys: not a text field, a button
+    if (_typing || FocusManager.instance.primaryFocus != _keysFocus) {
+      return KeyEventResult.ignored;
+    }
+    if (_view != _DesktopView.active) return KeyEventResult.ignored;
+    if (hit(const SingleActivator(LogicalKeyboardKey.arrowDown))) {
+      _moveSelection(1);
+      return KeyEventResult.handled;
+    }
+    if (hit(const SingleActivator(LogicalKeyboardKey.arrowUp))) {
+      _moveSelection(-1);
+      return KeyEventResult.handled;
+    }
+    final it = _selected;
+    if (it == null) return KeyEventResult.ignored;
+    if (hit(const SingleActivator(LogicalKeyboardKey.escape))) {
+      setState(() => _selectedId = null);
+      return KeyEventResult.handled;
+    }
+    for (final a in downloadActions(it, ref).nonNulls) {
+      if (a.keys != null && hit(a.keys!)) {
+        a.run(context);
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
 
   void _showAddModal({bool fromClipboard = false}) {
     setState(() => _showClipBanner = false);
@@ -253,61 +344,69 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       ),
     };
 
-    return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.keyF, control: true): _focusSearch},
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
-          backgroundColor: c.bg0,
-          body: Column(
-            children: [
-              _TopBar(
-                search: search,
-                searchFocus: _searchFocus,
-                onSearchTyped: _onSearchTyped,
-                showClipBanner: _showClipBanner,
-                onClipBannerTap: () => _showAddModal(fromClipboard: true),
-                onAddUrl: _showAddModal,
-              ),
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _Sidebar(
-                      view: _view,
-                      filter: filter,
-                      onOpenActive: _openActive,
-                      onOpenCompleted: _openCompleted,
-                      onSettings: () => _navigate(_DesktopView.settings),
-                    ),
-                    Expanded(child: content),
-                    if (paneOpen)
-                      Container(
-                        width: _paneW,
-                        decoration: BoxDecoration(
-                          border: Border(left: BorderSide(color: c.line)),
-                        ),
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.all(20),
-                          child: DetailScreen(
-                            key: ValueKey(_selectedId),
-                            itemId: _selectedId!,
-                            pane: true,
-                            onBack: () => setState(() => _selectedId = null),
-                          ),
+    return Focus(
+      focusNode: _keysFocus,
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: Scaffold(
+        backgroundColor: c.bg0,
+        body: Column(
+          children: [
+            _TopBar(
+              search: search,
+              searchFocus: _searchFocus,
+              onSearchTyped: _onSearchTyped,
+              showClipBanner: _showClipBanner,
+              onClipBannerTap: () => _showAddModal(fromClipboard: true),
+              onAddUrl: _showAddModal,
+            ),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Sidebar(
+                    view: _view,
+                    filter: filter,
+                    onOpenActive: _openActive,
+                    onOpenCompleted: _openCompleted,
+                    onSettings: () => _navigate(_DesktopView.settings),
+                  ),
+                  Expanded(child: content),
+                  if (paneOpen)
+                    Container(
+                      width: _paneW,
+                      decoration: BoxDecoration(
+                        border: Border(left: BorderSide(color: c.line)),
+                      ),
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
+                        child: DetailScreen(
+                          key: ValueKey(_selectedId),
+                          itemId: _selectedId!,
+                          pane: true,
+                          onBack: () => setState(() => _selectedId = null),
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-              const _StatusBar(),
-            ],
-          ),
+            ),
+            _StatusBar(
+              selectedId: _view == _DesktopView.active ? _selectedId : null,
+              onMain: () {
+                final it = _selected;
+                if (it != null) downloadActions(it, ref).first?.run(context);
+              },
+              onActions: _openActions,
+            ),
+          ],
         ),
       ),
     );
   }
 }
+
+const _actionsKey = SingleActivator(LogicalKeyboardKey.keyK, control: true);
 
 /// The window's one top bar: the logo, search, Add URL, a copied link on
 /// offer, and the window buttons. Its empty parts move the window.
@@ -857,7 +956,12 @@ class _NavItemState extends State<_NavItem> {
 /// Along the bottom of the window: how the downloads stand, the browser,
 /// off-peak hours and free space.
 class _StatusBar extends ConsumerWidget {
-  const _StatusBar();
+  const _StatusBar({required this.selectedId, required this.onMain, required this.onActions});
+
+  /// The download Enter and Ctrl K act on, if any.
+  final String? selectedId;
+  final VoidCallback onMain;
+  final VoidCallback onActions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -869,16 +973,49 @@ class _StatusBar extends ConsumerWidget {
         ? '$done finished'
         : '${stats.total} download${stats.total == 1 ? '' : 's'}'
               '${running > 0 ? ' · $running running · ${fmtSpeed(stats.speedBps)}' : ''}';
+    final toast = ref.watch(barToastProvider);
     final hours = ref.watch(settingsProvider.select((s) => s.offPeakHours));
     final space = ref.watch(diskSpaceProvider).value;
+    // only the word, so the bar doesn't rebuild with every tick of a download
+    final main = selectedId == null
+        ? null
+        : ref.watch(
+            downloadItemProvider(
+              selectedId!,
+            ).select((it) => it == null ? null : mainActionLabel(it)),
+          );
 
     Widget item(String text, {Color? color}) => Padding(
       padding: const EdgeInsets.only(left: 18),
       child: Text(text, style: c.text.uiSm(color: color)),
     );
 
+    Widget hint(String label, List<String> keys, VoidCallback onTap, {bool strong = false}) =>
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: onTap,
+            behavior: HitTestBehavior.opaque,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 14),
+              child: Row(
+                children: [
+                  Text(
+                    label,
+                    style: c.text
+                        .uiSm(color: strong ? c.hi : null)
+                        .copyWith(fontWeight: strong ? FontWeight.w600 : null),
+                  ),
+                  const SizedBox(width: 6),
+                  KeyCaps(keys),
+                ],
+              ),
+            ),
+          ),
+        );
+
     return Container(
-      height: 28,
+      height: 30,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: c.line)),
@@ -886,7 +1023,22 @@ class _StatusBar extends ConsumerWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(left, style: c.text.uiSm(), maxLines: 1, overflow: TextOverflow.ellipsis),
+            child: toast != null
+                ? Row(
+                    children: [
+                      Icon(Icons.check_rounded, size: 14, color: c.mint),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          toast,
+                          style: c.text.uiSm(color: c.hi),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  )
+                : Text(left, style: c.text.uiSm(), maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
           const _CaptureState(),
           if (hours.days != 0 && hours.startMin != hours.endMin)
@@ -896,6 +1048,11 @@ class _StatusBar extends ConsumerWidget {
               '${fmtBytes(space.freeBytes.toInt())} free',
               color: _lowSpace(space.freeBytes.toInt(), space.totalBytes.toInt()) ? c.amber : null,
             ),
+          if (main != null) ...[
+            Container(width: 1, height: 14, margin: const EdgeInsets.only(left: 16), color: c.line),
+            hint(main, keysOf(enterKey), onMain, strong: true),
+            hint('Actions', keysOf(_actionsKey), onActions),
+          ],
         ],
       ),
     );
