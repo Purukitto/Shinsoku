@@ -8,7 +8,7 @@ environment:
   sdk: ^3.12.1
 
 dependencies:
-  dbus: ^0.7.14
+  dbus: ^0.8.1
   # the pickers themselves, through the platform interface (see docs/decisions.md)
   file_selector_android: ^0.5.2+11
   file_selector_linux: ^0.9.4
