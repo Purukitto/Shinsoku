@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
+import '../../models/box_commands.dart';
+import '../../models/download_item.dart';
 import '../../models/format.dart';
 import '../../models/links.dart';
 import '../../models/list_query.dart';
@@ -10,11 +12,15 @@ import '../../models/off_peak.dart';
 import '../../providers/capture_provider.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/list_provider.dart';
+import '../../providers/quick_add_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../providers/toast_provider.dart';
 import '../../providers/version_provider.dart';
 import '../../services/tray_service.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
+import '../download_actions.dart';
+import '../widgets/key_caps.dart';
 import '../widgets/list_tools.dart';
 import '../widgets/logo.dart';
 import '../widgets/s_btn.dart';
@@ -25,6 +31,7 @@ import 'screens/completed_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/empty_screen.dart';
 import 'modals/add_many_modal.dart';
+import 'modals/action_panel.dart';
 import 'modals/add_modal.dart';
 import 'modals/pair_prompt.dart';
 
@@ -51,6 +58,9 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   String? _lastClip;
   final _searchFocus = FocusNode(debugLabel: 'search');
 
+  /// The window's own focus: where the list's keys work.
+  final _keysFocus = FocusNode(debugLabel: 'list keys');
+
   @override
   void initState() {
     super.initState();
@@ -59,12 +69,17 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     // clipboard-change event — and the platform read runs only while enabled.
     _clipTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) => _pollClipboard());
     _pollClipboard();
+    // holds the quick add key while Settings has it on
+    ref.read(quickAddKeyProvider);
+    TrayService.instance.onQuickAdd = _quickAdd;
   }
 
   @override
   void dispose() {
     _clipTimer?.cancel();
+    if (TrayService.instance.onQuickAdd == _quickAdd) TrayService.instance.onQuickAdd = null;
     _searchFocus.dispose();
+    _keysFocus.dispose();
     super.dispose();
   }
 
@@ -105,15 +120,98 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     if (_view == _DesktopView.settings) _navigate(_DesktopView.active);
   }
 
-  void _select(String id) => setState(() => _selectedId = id);
+  void _select(String id) {
+    setState(() => _selectedId = id);
+    // the list's keys work again after a click on a row
+    _keysFocus.requestFocus();
+  }
 
-  void _showAddModal({bool fromClipboard = false}) {
+  /// The selected download, while Downloading shows it.
+  DownloadItem? get _selected {
+    final id = _selectedId;
+    if (id == null || _view != _DesktopView.active) return null;
+    for (final it in ref.read(downloadsProvider)) {
+      if (it.id == id) return it;
+    }
+    return null;
+  }
+
+  /// Ctrl K: every action for the selected download; with none selected, the
+  /// search box, where the commands are.
+  void _openActions() {
+    final it = _selected;
+    if (it == null) {
+      _focusSearch();
+      return;
+    }
+    showActionPanel(context, title: it.name, actions: downloadActions(it, ref));
+  }
+
+  /// Up or down the Downloading list by [step]; from nothing selected, the
+  /// first or last download.
+  void _moveSelection(int step) {
+    final ids = ref.read(visibleDownloadIdsProvider);
+    if (ids.isEmpty) return;
+    final at = _selectedId == null ? -1 : ids.indexOf(_selectedId!);
+    final next = at < 0 ? (step > 0 ? 0 : ids.length - 1) : (at + step).clamp(0, ids.length - 1);
+    setState(() => _selectedId = ids[next]);
+  }
+
+  /// Whether the keyboard is typing into a text field just now.
+  static bool get _typing {
+    final at = FocusManager.instance.primaryFocus?.context;
+    return at != null &&
+        (at.widget is EditableText || at.findAncestorWidgetOfExactType<EditableText>() != null);
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final keys = HardwareKeyboard.instance;
+    bool hit(SingleActivator a) => a.accepts(e, keys);
+    if (hit(const SingleActivator(LogicalKeyboardKey.keyF, control: true))) {
+      _focusSearch();
+      return KeyEventResult.handled;
+    }
+    if (hit(_actionsKey)) {
+      _openActions();
+      return KeyEventResult.handled;
+    }
+    // the rest only where nothing else takes keys: not a text field, a button
+    if (_typing || FocusManager.instance.primaryFocus != _keysFocus) {
+      return KeyEventResult.ignored;
+    }
+    if (_view != _DesktopView.active) return KeyEventResult.ignored;
+    if (hit(const SingleActivator(LogicalKeyboardKey.arrowDown))) {
+      _moveSelection(1);
+      return KeyEventResult.handled;
+    }
+    if (hit(const SingleActivator(LogicalKeyboardKey.arrowUp))) {
+      _moveSelection(-1);
+      return KeyEventResult.handled;
+    }
+    final it = _selected;
+    if (it == null) return KeyEventResult.ignored;
+    if (hit(const SingleActivator(LogicalKeyboardKey.escape))) {
+      setState(() => _selectedId = null);
+      return KeyEventResult.handled;
+    }
+    for (final a in downloadActions(it, ref).nonNulls) {
+      if (a.keys != null && hit(a.keys!)) {
+        a.run(context);
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _showAddModal({bool fromClipboard = false, String? url}) {
     setState(() => _showClipBanner = false);
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.6),
       builder: (_) => AddDownloadModal(
         fromClipboard: fromClipboard,
+        initialUrl: url,
         onSeveral: (text) => _showAddMany(text: text),
         onStart:
             ({
@@ -176,6 +274,48 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     );
   }
 
+  /// The quick add key, pressed in any app: the window is up by now. Add
+  /// opens with the copied link, or Several links with several.
+  Future<void> _quickAdd() async {
+    if (!mounted) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
+    if (!mounted) return;
+    if (linkTokens(text).isNotEmpty && scanLinks(text).links.length > 1) {
+      _showAddMany(text: text);
+    } else {
+      _showAddModal(fromClipboard: isLink(text));
+    }
+  }
+
+  /// What the search box runs, besides downloading a link pasted into it.
+  List<BoxCommand> get _commands {
+    final downloads = ref.read(downloadsProvider.notifier);
+    return [
+      BoxCommand('Add URL', _showAddModal, words: 'new download link'),
+      BoxCommand('Add several links', _showAddMany, words: 'batch list pattern import file'),
+      BoxCommand('Pause all', downloads.pauseAll, words: 'stop'),
+      BoxCommand('Resume all', downloads.resumeAll, words: 'start continue retry'),
+      BoxCommand('Show Downloading', () => _openActive(null), words: 'running list'),
+      BoxCommand('Show Completed', () => _openCompleted(null), words: 'finished done'),
+      BoxCommand(
+        'Open Settings',
+        () => _navigate(_DesktopView.settings),
+        words: 'preferences options',
+      ),
+    ];
+  }
+
+  /// A link pasted into the search box: one goes to the Add dialog, several
+  /// to the dialog for several links.
+  void _addFromBox(String text, int count) {
+    if (count == 1) {
+      _showAddModal(url: findLink(text) ?? text);
+    } else {
+      _showAddMany(text: text);
+    }
+  }
+
   /// A browser asked to be let in: come up and ask the user.
   Future<void> _askToPair(String browser, String code) async {
     await TrayService.instance.showFromTray();
@@ -227,7 +367,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
         ref.watch(downloadItemProvider(_selectedId!).select((it) => it != null));
     final search = switch (_view) {
       _DesktopView.completed => 'Search ${filter.kind?.label.toLowerCase() ?? 'finished'}',
-      _ => 'Search downloads',
+      _ => 'Search, run a command or paste a link',
     };
 
     final content = switch (_view) {
@@ -253,61 +393,71 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       ),
     };
 
-    return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.keyF, control: true): _focusSearch},
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
-          backgroundColor: c.bg0,
-          body: Column(
-            children: [
-              _TopBar(
-                search: search,
-                searchFocus: _searchFocus,
-                onSearchTyped: _onSearchTyped,
-                showClipBanner: _showClipBanner,
-                onClipBannerTap: () => _showAddModal(fromClipboard: true),
-                onAddUrl: _showAddModal,
-              ),
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _Sidebar(
-                      view: _view,
-                      filter: filter,
-                      onOpenActive: _openActive,
-                      onOpenCompleted: _openCompleted,
-                      onSettings: () => _navigate(_DesktopView.settings),
-                    ),
-                    Expanded(child: content),
-                    if (paneOpen)
-                      Container(
-                        width: _paneW,
-                        decoration: BoxDecoration(
-                          border: Border(left: BorderSide(color: c.line)),
-                        ),
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.all(20),
-                          child: DetailScreen(
-                            key: ValueKey(_selectedId),
-                            itemId: _selectedId!,
-                            pane: true,
-                            onBack: () => setState(() => _selectedId = null),
-                          ),
+    return Focus(
+      focusNode: _keysFocus,
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: Scaffold(
+        backgroundColor: c.bg0,
+        body: Column(
+          children: [
+            _TopBar(
+              search: search,
+              searchFocus: _searchFocus,
+              onSearchTyped: _onSearchTyped,
+              showClipBanner: _showClipBanner,
+              onClipBannerTap: () => _showAddModal(fromClipboard: true),
+              onAddUrl: _showAddModal,
+              commands: _commands,
+              onLinks: _addFromBox,
+            ),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Sidebar(
+                    view: _view,
+                    filter: filter,
+                    onOpenActive: _openActive,
+                    onOpenCompleted: _openCompleted,
+                    onSettings: () => _navigate(_DesktopView.settings),
+                  ),
+                  Expanded(child: content),
+                  if (paneOpen)
+                    Container(
+                      width: _paneW,
+                      decoration: BoxDecoration(
+                        border: Border(left: BorderSide(color: c.line)),
+                      ),
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
+                        child: DetailScreen(
+                          key: ValueKey(_selectedId),
+                          itemId: _selectedId!,
+                          pane: true,
+                          onBack: () => setState(() => _selectedId = null),
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-              const _StatusBar(),
-            ],
-          ),
+            ),
+            _StatusBar(
+              selectedId: _view == _DesktopView.active ? _selectedId : null,
+              onMain: () {
+                final it = _selected;
+                if (it != null) downloadActions(it, ref).first?.run(context);
+              },
+              onActions: _openActions,
+            ),
+          ],
         ),
       ),
     );
   }
 }
+
+const _actionsKey = SingleActivator(LogicalKeyboardKey.keyK, control: true);
 
 /// The window's one top bar: the logo, search, Add URL, a copied link on
 /// offer, and the window buttons. Its empty parts move the window.
@@ -319,6 +469,8 @@ class _TopBar extends StatelessWidget {
     required this.showClipBanner,
     required this.onClipBannerTap,
     required this.onAddUrl,
+    required this.commands,
+    required this.onLinks,
   });
 
   final String search;
@@ -327,6 +479,8 @@ class _TopBar extends StatelessWidget {
   final bool showClipBanner;
   final VoidCallback onClipBannerTap;
   final VoidCallback onAddUrl;
+  final List<BoxCommand> commands;
+  final void Function(String text, int count) onLinks;
 
   @override
   Widget build(BuildContext context) {
@@ -354,6 +508,8 @@ class _TopBar extends StatelessWidget {
                 placeholder: search,
                 focusNode: searchFocus,
                 onTyped: onSearchTyped,
+                commands: commands,
+                onLinks: onLinks,
               ),
             ),
           ),
@@ -857,7 +1013,12 @@ class _NavItemState extends State<_NavItem> {
 /// Along the bottom of the window: how the downloads stand, the browser,
 /// off-peak hours and free space.
 class _StatusBar extends ConsumerWidget {
-  const _StatusBar();
+  const _StatusBar({required this.selectedId, required this.onMain, required this.onActions});
+
+  /// The download Enter and Ctrl K act on, if any.
+  final String? selectedId;
+  final VoidCallback onMain;
+  final VoidCallback onActions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -869,16 +1030,49 @@ class _StatusBar extends ConsumerWidget {
         ? '$done finished'
         : '${stats.total} download${stats.total == 1 ? '' : 's'}'
               '${running > 0 ? ' · $running running · ${fmtSpeed(stats.speedBps)}' : ''}';
+    final toast = ref.watch(barToastProvider);
     final hours = ref.watch(settingsProvider.select((s) => s.offPeakHours));
     final space = ref.watch(diskSpaceProvider).value;
+    // only the word, so the bar doesn't rebuild with every tick of a download
+    final main = selectedId == null
+        ? null
+        : ref.watch(
+            downloadItemProvider(
+              selectedId!,
+            ).select((it) => it == null ? null : mainActionLabel(it)),
+          );
 
     Widget item(String text, {Color? color}) => Padding(
       padding: const EdgeInsets.only(left: 18),
       child: Text(text, style: c.text.uiSm(color: color)),
     );
 
+    Widget hint(String label, List<String> keys, VoidCallback onTap, {bool strong = false}) =>
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: onTap,
+            behavior: HitTestBehavior.opaque,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 14),
+              child: Row(
+                children: [
+                  Text(
+                    label,
+                    style: c.text
+                        .uiSm(color: strong ? c.hi : null)
+                        .copyWith(fontWeight: strong ? FontWeight.w600 : null),
+                  ),
+                  const SizedBox(width: 6),
+                  KeyCaps(keys),
+                ],
+              ),
+            ),
+          ),
+        );
+
     return Container(
-      height: 28,
+      height: 30,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: c.line)),
@@ -886,7 +1080,22 @@ class _StatusBar extends ConsumerWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(left, style: c.text.uiSm(), maxLines: 1, overflow: TextOverflow.ellipsis),
+            child: toast != null
+                ? Row(
+                    children: [
+                      Icon(Icons.check_rounded, size: 14, color: c.mint),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          toast,
+                          style: c.text.uiSm(color: c.hi),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  )
+                : Text(left, style: c.text.uiSm(), maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
           const _CaptureState(),
           if (hours.days != 0 && hours.startMin != hours.endMin)
@@ -896,6 +1105,11 @@ class _StatusBar extends ConsumerWidget {
               '${fmtBytes(space.freeBytes.toInt())} free',
               color: _lowSpace(space.freeBytes.toInt(), space.totalBytes.toInt()) ? c.amber : null,
             ),
+          if (main != null) ...[
+            Container(width: 1, height: 14, margin: const EdgeInsets.only(left: 16), color: c.line),
+            hint(main, keysOf(enterKey), onMain, strong: true),
+            hint('Actions', keysOf(_actionsKey), onActions),
+          ],
         ],
       ),
     );
@@ -937,13 +1151,23 @@ class _CaptureState extends ConsumerWidget {
 }
 
 /// The top bar's search box, kept in step with the list filter: a search
-/// cleared elsewhere (the no-match note's button) empties it too.
+/// cleared elsewhere (the no-match note's button) empties it too. It also
+/// runs commands, and downloads a link pasted into it: what it offers drops
+/// down under it, the arrow keys pick, Enter runs.
 class _ToolbarSearch extends ConsumerStatefulWidget {
-  const _ToolbarSearch({required this.placeholder, required this.focusNode, required this.onTyped});
+  const _ToolbarSearch({
+    required this.placeholder,
+    required this.focusNode,
+    required this.onTyped,
+    required this.commands,
+    required this.onLinks,
+  });
 
   final String placeholder;
   final FocusNode focusNode;
   final VoidCallback onTyped;
+  final List<BoxCommand> commands;
+  final void Function(String text, int count) onLinks;
 
   @override
   ConsumerState<_ToolbarSearch> createState() => _ToolbarSearchState();
@@ -951,34 +1175,193 @@ class _ToolbarSearch extends ConsumerStatefulWidget {
 
 class _ToolbarSearchState extends ConsumerState<_ToolbarSearch> {
   late final TextEditingController _ctrl;
+  final _link = LayerLink();
+  final _drop = OverlayPortalController();
+  List<BoxCommand> _offers = const [];
+  int _at = 0;
 
   @override
   void initState() {
     super.initState();
     _ctrl = TextEditingController(text: ref.read(listFilterProvider).search);
+    widget.focusNode.addListener(_update);
   }
 
   @override
   void dispose() {
+    widget.focusNode.removeListener(_update);
     _ctrl.dispose();
     super.dispose();
+  }
+
+  bool get _holdsLink => linkTokens(_ctrl.text).isNotEmpty;
+
+  /// Works out what to offer for the text, and shows or hides it.
+  void _update() {
+    if (!mounted) return;
+    final offers = widget.focusNode.hasFocus
+        ? boxSuggestions(_ctrl.text, widget.commands, onLinks: widget.onLinks)
+        : const <BoxCommand>[];
+    setState(() {
+      _offers = offers;
+      _at = 0;
+    });
+    if (offers.isEmpty) {
+      _drop.hide();
+    } else {
+      _drop.show();
+    }
+  }
+
+  void _run(BoxCommand c) {
+    _ctrl.clear();
+    ref.read(listFilterProvider.notifier).clearSearch();
+    widget.focusNode.unfocus();
+    _update();
+    c.run();
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
+    if (_offers.isEmpty || (e is! KeyDownEvent && e is! KeyRepeatEvent)) {
+      return KeyEventResult.ignored;
+    }
+    switch (e.logicalKey) {
+      case LogicalKeyboardKey.arrowDown:
+        setState(() => _at = (_at + 1) % _offers.length);
+      case LogicalKeyboardKey.arrowUp:
+        setState(() => _at = (_at - 1 + _offers.length) % _offers.length);
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
+        _run(_offers[_at.clamp(0, _offers.length - 1)]);
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen(listFilterProvider.select((f) => f.search), (_, next) {
-      if (_ctrl.text != next) _ctrl.text = next;
+      // a link here was never the search
+      if (_ctrl.text != next && !_holdsLink) _ctrl.text = next;
     });
-    return SSearchInput(
-      width: double.infinity,
-      controller: _ctrl,
-      focusNode: widget.focusNode,
-      placeholder: widget.placeholder,
-      shortcut: 'Ctrl F',
-      onChanged: (text) {
-        ref.read(listFilterProvider.notifier).setSearch(text);
-        widget.onTyped();
-      },
+    return LayoutBuilder(
+      builder: (context, box) => OverlayPortal(
+        controller: _drop,
+        overlayChildBuilder: (_) => CompositedTransformFollower(
+          link: _link,
+          showWhenUnlinked: false,
+          targetAnchor: Alignment.bottomLeft,
+          offset: const Offset(0, 6),
+          child: Align(
+            alignment: Alignment.topLeft,
+            // a click on it isn't a click away from the box
+            child: TextFieldTapRegion(
+              child: _Offers(
+                width: box.maxWidth,
+                offers: _offers,
+                at: _at,
+                onHover: (i) => setState(() => _at = i),
+                onPick: _run,
+              ),
+            ),
+          ),
+        ),
+        child: CompositedTransformTarget(
+          link: _link,
+          child: Focus(
+            onKeyEvent: _onKey,
+            skipTraversal: true,
+            canRequestFocus: false,
+            child: SSearchInput(
+              width: double.infinity,
+              controller: _ctrl,
+              focusNode: widget.focusNode,
+              placeholder: widget.placeholder,
+              shortcut: 'Ctrl F',
+              onChanged: (text) {
+                // a link is to download, not to look for in the list
+                ref.read(listFilterProvider.notifier).setSearch(_holdsLink ? '' : text);
+                widget.onTyped();
+                _update();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the search box offers, under it: the one Enter runs is marked.
+class _Offers extends StatelessWidget {
+  const _Offers({
+    required this.width,
+    required this.offers,
+    required this.at,
+    required this.onHover,
+    required this.onPick,
+  });
+
+  final double width;
+  final List<BoxCommand> offers;
+  final int at;
+  final ValueChanged<int> onHover;
+  final ValueChanged<BoxCommand> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Material(
+      type: MaterialType.transparency,
+      child: Container(
+        width: width,
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: c.bg2,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: c.lineHi),
+          boxShadow: const [
+            BoxShadow(color: Color(0x80000000), blurRadius: 32, offset: Offset(0, 12)),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, o) in offers.indexed)
+              MouseRegion(
+                onEnter: (_) => onHover(i),
+                child: GestureDetector(
+                  onTap: () => onPick(o),
+                  behavior: HitTestBehavior.opaque,
+                  child: Container(
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: i == at ? c.bg3 : null,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      children: [
+                        Text(o.label, style: c.text.uiBase()),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            o.note,
+                            style: c.text.uiSm(color: c.low),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (i == at) KeyCaps(keysOf(enterKey)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

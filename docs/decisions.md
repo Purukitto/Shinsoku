@@ -269,6 +269,14 @@ scope unless added later.
   stops at 1,000 links (`MAX_BATCH`, mirrored in the app), which keeps the store and
   the list a size that stays quick. **Open a file** uses `file_selector_android` on
   Android, through the same platform interface as the desktop pickers.
+- **The quick add key** — `RegisterHotKey` in the Windows runner, not a plugin. The
+  runner already answers the single-instance message on `shinsoku/instance`; the key
+  goes the same way (`quickAddKey` from Dart holds or lets go of Alt+Shift+D, a
+  `WM_HOTKEY` sends `quickAdd` back), so no package and no Linux build dependency.
+  Windows only: a Wayland session gives an app no global keys, and an X11-only key
+  would work for some Linux users and silently not for others. It brings up the main
+  window with the Add dialog rather than a window of its own, since Flutter runs one
+  window per engine here and the dialog is the one people already know.
 - **CI/CD** — GitHub Actions. `ci.yml`: version check (Ubuntu), Rust fmt, clippy and
   tests (Ubuntu), Flutter format check, analyze and tests (Windows), a Linux build
   that launches under Xvfb (Ubuntu), and debug APKs of both Android flavors, checking

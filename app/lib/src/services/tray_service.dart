@@ -15,8 +15,12 @@ class TrayService with TrayListener implements ProgressSink {
   TrayService._();
   static final TrayService instance = TrayService._();
 
-  /// The Windows runner calls `show` on this when the app is opened again.
+  /// The Windows runner calls `show` on this when the app is opened again,
+  /// and `quickAdd` when the quick add key is pressed in any app.
   static const _instance = MethodChannel('shinsoku/instance');
+
+  /// What the quick add key does; the window sets it.
+  VoidCallback? onQuickAdd;
 
   // Windows tray icon = .ico; Linux tray hosts want a .png (declared in pubspec)
   static final _iconPath = Platform.isLinux ? 'assets/icon/tray_64.png' : 'assets/icon/tray.ico';
@@ -33,7 +37,13 @@ class TrayService with TrayListener implements ProgressSink {
     _initialized = true;
     trayManager.addListener(this);
     _instance.setMethodCallHandler((call) async {
-      if (call.method == 'show') await showFromTray();
+      switch (call.method) {
+        case 'show':
+          await showFromTray();
+        case 'quickAdd':
+          await showFromTray();
+          onQuickAdd?.call();
+      }
     });
     await trayManager.setIcon(_iconPath);
     // the Linux tray has no tooltip; tray_manager throws there
@@ -92,6 +102,18 @@ class TrayService with TrayListener implements ProgressSink {
     if (!_initialized || label == _updateLabel) return;
     _updateLabel = label;
     trayManager.setContextMenu(_menu());
+  }
+
+  /// Holds Alt+Shift+D for quick add (Windows only), or lets it go. False when
+  /// another app holds it already.
+  Future<bool> setQuickAddKey(bool on) async {
+    try {
+      return await _instance.invokeMethod<bool>('quickAddKey', on) ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
   }
 
   /// Windows cuts hover text off at 127 characters.

@@ -11,6 +11,7 @@ import '../../../platform.dart';
 import '../../../providers/autostart_provider.dart';
 import '../../../providers/capture_provider.dart';
 import '../../../providers/downloads_provider.dart';
+import '../../../providers/quick_add_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../providers/version_provider.dart';
 import '../../../rust/api.dart' as rust;
@@ -214,6 +215,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 last: !isDesktop,
                 child: SToggle(value: s.clipboardMonitor, onChanged: set.setClipboardMonitor),
               ),
+              if (ref.watch(quickAddSupportedProvider))
+                _row(
+                  'Quick add key',
+                  desc: ref.watch(quickAddKeyProvider) == false && s.quickAddKey
+                      ? 'Another app already uses Alt+Shift+D, so Shinsoku can’t.'
+                      : 'Alt+Shift+D in any app brings up Add, with the link you copied.',
+                  descStyle: ref.watch(quickAddKeyProvider) == false && s.quickAddKey
+                      ? context.colors.text
+                            .uiBase(color: context.colors.amber)
+                            .copyWith(fontSize: 12.5)
+                      : null,
+                  child: SToggle(value: s.quickAddKey, onChanged: set.setQuickAddKey),
+                ),
               // the extension is desktop only
               if (isDesktop) ...[
                 _row(

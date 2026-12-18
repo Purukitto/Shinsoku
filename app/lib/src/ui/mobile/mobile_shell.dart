@@ -213,6 +213,9 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
     });
     final clipLink = _clipLink;
     final searching = _searching && _tab != _Tab.settings;
+    // a link typed or pasted into the search box, offered for download
+    final typed = searching ? ref.watch(listFilterProvider.select((f) => f.search.trim())) : '';
+    final found = linkTokens(typed).isEmpty ? LinkScan.empty : scanLinks(typed);
 
     return PopScope(
       // back closes the search before it leaves the app
@@ -220,11 +223,18 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _closeSearch();
       },
-      child: _scaffold(c, activeCount, clipLink, searching),
+      child: _scaffold(c, activeCount, clipLink, searching, typed, found.links),
     );
   }
 
-  Widget _scaffold(SColors c, int activeCount, String? clipLink, bool searching) {
+  Widget _scaffold(
+    SColors c,
+    int activeCount,
+    String? clipLink,
+    bool searching,
+    String typed,
+    List<String> typedLinks,
+  ) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value:
           (Theme.of(context).brightness == Brightness.dark
@@ -244,6 +254,27 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
                 onCloseSearch: _closeSearch,
                 onChanged: ref.read(listFilterProvider.notifier).setSearch,
               ),
+              if (typedLinks.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: _ClipOffer(
+                    title: typedLinks.length == 1
+                        ? 'Download this link'
+                        : 'Download ${typedLinks.length} files',
+                    icon: Icons.link_rounded,
+                    link: typedLinks.first,
+                    onOpen: () {
+                      _closeSearch();
+                      setState(() => _tab = _Tab.downloading);
+                      if (typedLinks.length == 1) {
+                        _showAdd(url: typedLinks.first);
+                      } else {
+                        _showAddMany(text: typed);
+                      }
+                    },
+                    onDismiss: _closeSearch,
+                  ),
+                ),
               if (_tab == _Tab.downloading && clipLink != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -443,9 +474,17 @@ class _UpdateChip extends ConsumerWidget {
 /// The phone's take on the desktop toolbar's "Link copied" banner: the copied
 /// link, opening the Add dialog with it, or dismissed until the next copy.
 class _ClipOffer extends StatelessWidget {
-  const _ClipOffer({required this.link, required this.onOpen, required this.onDismiss});
+  const _ClipOffer({
+    required this.link,
+    required this.onOpen,
+    required this.onDismiss,
+    this.title = 'Link copied — download?',
+    this.icon = Icons.content_paste_rounded,
+  });
 
   final String link;
+  final String title;
+  final IconData icon;
   final VoidCallback onOpen;
   final VoidCallback onDismiss;
 
@@ -470,16 +509,13 @@ class _ClipOffer extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(14, 11, 4, 11),
                   child: Row(
                     children: [
-                      Icon(Icons.content_paste_rounded, size: 18, color: c.accent),
+                      Icon(icon, size: 18, color: c.accent),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Link copied — download?',
-                              style: c.text.uiBase(weight: FontWeight.w500),
-                            ),
+                            Text(title, style: c.text.uiBase(weight: FontWeight.w500)),
                             const SizedBox(height: 3),
                             Text(
                               link,
@@ -523,6 +559,7 @@ class _DownloadingList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Structural changes only; each row watches its own item.
     final ids = ref.watch(visibleDownloadIdsProvider);
+    final lines = linesOf(ids, ref.watch(activeSectionsProvider));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -535,9 +572,11 @@ class _DownloadingList extends ConsumerWidget {
               : ListView.builder(
                   // bottom room for the add button
                   padding: const EdgeInsets.only(bottom: 96),
-                  itemCount: ids.length,
+                  itemCount: lines.length,
                   itemBuilder: (context, i) {
-                    final id = ids[i];
+                    final line = lines[i];
+                    if (line.head case final head?) return SectionHead(head, compact: true);
+                    final id = line.id!;
                     return RepaintBoundary(
                       child: MobileDownloadRow(key: ValueKey(id), id: id, onOpen: () => onOpen(id)),
                     );

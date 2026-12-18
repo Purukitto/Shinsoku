@@ -504,6 +504,25 @@ final visibleDownloadIdsProvider = Provider.autoDispose<List<String>>((ref) {
   return csv.isEmpty ? const <String>[] : csv.split(' ');
 });
 
+/// The Downloading list's sections, one per state, while it is sorted by
+/// status; empty otherwise. Changes only when a download changes state.
+final activeSectionsProvider = Provider.autoDispose<List<ListSection>>((ref) {
+  if (ref.watch(settingsProvider.select((s) => s.activeSort)) != ActiveSort.status) {
+    return const [];
+  }
+  final ids = ref.watch(visibleDownloadIdsProvider);
+  final states = ref.watch(
+    downloadsProvider.select((list) {
+      final byId = {for (final d in list) d.id: ActiveState.of(d)?.index};
+      return ids.map((id) => byId[id] ?? -1).join(',');
+    }),
+  );
+  if (states.isEmpty) return const [];
+  return sectionsOf([
+    for (final i in states.split(',').map(int.parse)) i < 0 ? null : ActiveState.values[i],
+  ]);
+});
+
 /// What Pause all and Resume all would act on, so each can be turned off when
 /// there is nothing for it.
 typedef BulkState = ({bool canPause, bool canResume});

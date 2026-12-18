@@ -181,8 +181,14 @@ class _AddManyModalState extends ConsumerState<AddManyModal> {
                 children: [
                   BoltIcon(size: 16),
                   const SizedBox(width: 10),
-                  Text('Several links', style: c.text.uiLg()),
-                  const Spacer(),
+                  Expanded(
+                    child: Text(
+                      'Several links',
+                      style: c.text.uiLg(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                   SIconBtn(icon: Icons.close_rounded, onPressed: () => Navigator.pop(context)),
                 ],
               ),
@@ -307,8 +313,9 @@ class _AddManyModalState extends ConsumerState<AddManyModal> {
       '[1-20], [01-20] or [a-z] in a link makes one for each',
       style: c.text.monoSm(color: c.low).copyWith(fontSize: 11),
     );
-    final buttons = Row(
-      mainAxisSize: MainAxisSize.min,
+    final buttons = Wrap(
+      spacing: 8,
+      runSpacing: 8,
       children: [
         SBtn(
           kind: BtnKind.ghost,
@@ -317,7 +324,6 @@ class _AddManyModalState extends ConsumerState<AddManyModal> {
           onPressed: _pasteLinks,
           child: const Text('Paste links'),
         ),
-        const SizedBox(width: 8),
         SBtn(
           kind: BtnKind.ghost,
           size: BtnSize.sm,

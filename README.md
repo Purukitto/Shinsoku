@@ -189,6 +189,27 @@ shows only running, waiting, paused or failed downloads, and **Storage** shows t
 space on the drive downloads go to. On Windows and Linux, clicking a download opens it
 in a pane beside the list.
 
+On desktop the Downloading list works from the keyboard. The arrow keys pick a
+download and open it in the pane; **Enter** does its main action (pause, resume,
+retry, start now) and **Esc** closes the pane. **Ctrl+K** lists every action for it,
+and you can type to narrow the list. Each action also has keys of its own:
+
+| Keys | Does |
+| --- | --- |
+| Ctrl+Shift+O | Show in folder |
+| Ctrl+Shift+C | Copy link |
+| Ctrl+R | Refresh link |
+| Ctrl+T | Run in off-peak hours, or as soon as it can |
+| Ctrl+Del | Remove |
+
+The status bar says what Enter and Ctrl+K will do. On a phone, a long press on a
+download lists the same actions.
+
+The search box does more than search. A few letters of a command (**Add URL**, **Add
+several links**, **Pause all**, **Resume all**, **Show Completed**, **Open Settings**)
+offer it under the box, and Enter runs it. A link pasted there is offered for download:
+one opens the Add dialog, several or a series open **Several links**.
+
 How the app looks, and the rules a new screen follows, are in
 [docs/design.md](docs/design.md).
 
@@ -202,6 +223,7 @@ How the app looks, and the rules a new screen follows, are in
 | Categorize | Sorts finished files into `Videos`, `Images`, `Documents`, `Music`, `Programs`, `Compressed` or `Other`. A folder picked in the Add dialog gets no subfolder. |
 | When a name is taken | Keep both (the new file saves as `file (1).ext`, the default), replace the old file once the new one finishes, or skip the download and keep the old file. |
 | Clipboard monitor | Offers to download a copied `http(s)` link; on Android, when you come back to Shinsoku. |
+| Quick add key | Windows: Alt+Shift+D in any app brings up Add with the link you copied, or Several links for more than one. On by default. |
 | Browser integration | Starts the capture server the extension talks to. Off until you turn it on. |
 | Start with Windows | Opens Shinsoku in the tray when you sign in, so scheduled downloads run on their own. Off until you turn it on. |
 | Notifications | Says when a download finishes or fails. A finished file's notification has **Open** and **Show in folder**; downloads that end together share one. |

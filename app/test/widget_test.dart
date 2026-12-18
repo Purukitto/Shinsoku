@@ -11,6 +11,7 @@ import 'package:shinsoku/src/providers/autostart_provider.dart';
 import 'package:shinsoku/src/providers/capture_provider.dart';
 import 'package:shinsoku/src/providers/downloads_provider.dart';
 import 'package:shinsoku/src/providers/list_provider.dart';
+import 'package:shinsoku/src/providers/quick_add_provider.dart';
 import 'package:shinsoku/src/providers/settings_provider.dart';
 import 'package:shinsoku/src/providers/version_provider.dart';
 import 'package:shinsoku/src/rust/api.dart' as rust;
@@ -19,6 +20,8 @@ import 'package:shinsoku/src/services/autostart_service.dart';
 import 'package:shinsoku/src/services/capture_service.dart';
 import 'package:shinsoku/src/services/extension_installer.dart';
 import 'package:shinsoku/src/services/settings_service.dart';
+import 'package:shinsoku/src/services/tray_service.dart';
+import 'package:shinsoku/src/ui/desktop/desktop_shell.dart';
 import 'package:shinsoku/src/ui/desktop/modals/add_many_modal.dart';
 import 'package:shinsoku/src/ui/desktop/modals/add_modal.dart';
 import 'package:shinsoku/src/ui/desktop/modals/pair_prompt.dart';
@@ -88,6 +91,10 @@ class _FakeDownloads extends DownloadsNotifier {
   rust.LinkWait? linkWait() => wait;
 
   final List<List<String>> addedMany = [];
+  final List<String> removed = [];
+
+  @override
+  void remove(String id) => removed.add(id);
 
   @override
   Future<void> addMany({
@@ -140,6 +147,9 @@ class _FakeSettings extends SettingsNotifier {
 
   @override
   void setDoneSort(DoneSort order) => state = state.copyWith(doneSort: order);
+
+  @override
+  void setQuickAddKey(bool on) => state = state.copyWith(quickAddKey: on);
 }
 
 /// Records the folders Settings picks, without writing the settings file.
@@ -466,6 +476,41 @@ void main() {
     await tester.pump();
     expect(autostart.set, [true, false]);
     expect(tester.widget<SToggle>(toggle).value, isFalse);
+  });
+
+  testWidgets('Settings turns the quick add key on and off, and says when it is taken', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final settings = _FakeSettings();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(() => settings),
+          quickAddSupportedProvider.overrideWithValue(true),
+          quickAddKeyProvider.overrideWith(_TakenKey.new),
+          captureProvider.overrideWith(() => _FakeCapture(running: false)),
+          autostartServiceProvider.overrideWithValue(_FakeAutostart()),
+          downloadDirProvider.overrideWith((ref) async => '/downloads'),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: SettingsScreen())),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Quick add key'), findsOneWidget);
+    expect(find.textContaining('Another app already uses Alt+Shift+D'), findsOneWidget);
+    final toggle = find.descendant(
+      of: find.ancestor(of: find.text('Quick add key'), matching: find.byType(Row)).first,
+      matching: find.byType(SToggle),
+    );
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(settings.state.quickAddKey, isFalse);
+    expect(find.textContaining('Another app already uses'), findsNothing);
   });
 
   testWidgets('Settings switches the theme', (tester) async {
@@ -1228,12 +1273,16 @@ void main() {
     await tester.pumpWidget(_phoneShell(_FakeDownloads([_running, fedora])));
     await tester.pump();
     expect(find.text('ubuntu.iso'), findsOneWidget);
+    // sorted by status: a header over each state, under the chips
+    expect(find.byType(SectionHead), findsNWidgets(2));
 
-    await tester.tap(find.text('Paused'));
+    await tester.tap(find.text('Paused').first);
     await tester.pump();
     expect(find.text('ubuntu.iso'), findsNothing);
     expect(find.text('fedora.iso'), findsOneWidget);
     expect(find.text('Paused  1 of 2'), findsOneWidget);
+    // one state: no header
+    expect(find.byType(SectionHead), findsNothing);
 
     await tester.tap(find.text('All'));
     await tester.pump();
@@ -1421,6 +1470,232 @@ void main() {
 
     await tester.tap(find.bySemanticsLabel('Install version 0.6.0'));
     expect(update.installs, 1);
+  });
+
+  testWidgets('a link typed into the phone search is offered for download', (tester) async {
+    _phone(tester);
+    await tester.pumpWidget(_phoneShell(_FakeDownloads([_running])));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).first, 'https://e.com/ep[1-3].mp4');
+    await tester.pump();
+    expect(find.text('Download 3 files'), findsOneWidget);
+    await tester.tap(find.text('Download 3 files'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AddManyModal), findsOneWidget);
+    expect(find.text('3 links'), findsOneWidget);
+  });
+
+  testWidgets('a long press on a phone row lists every action', (tester) async {
+    _phone(tester);
+    final downloads = _FakeDownloads([_running]);
+    await tester.pumpWidget(_phoneShell(downloads));
+    await tester.pump();
+    await tester.longPress(find.text('ubuntu.iso'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy link'), findsOneWidget);
+    expect(find.text('Remove'), findsOneWidget);
+    await tester.tap(find.text('Pause').last);
+    await tester.pumpAndSettle();
+    expect(downloads.paused, ['a']);
+  });
+
+  group('Keys on desktop', () {
+    /// The whole window over fakes, with the native channels answered.
+    Future<_FakeDownloads> pumpWindow(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final name in [
+        'window_manager',
+        'tray_manager',
+        'shinsoku/notices',
+        'shinsoku/instance',
+      ]) {
+        final channel = MethodChannel(name);
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          (call) async => call.method.startsWith('is') ? false : null,
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null),
+        );
+      }
+      final downloads = _FakeDownloads([
+        _running.copyWith(id: 'a', name: 'first.iso'),
+        _paused.copyWith(id: 'b', name: 'second.zip'),
+      ]);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            downloadsProvider.overrideWith(() => downloads),
+            settingsProvider.overrideWith(() => _FakeSettings()),
+            captureProvider.overrideWith(() => _FakeCapture(running: false)),
+            capturePairAskProvider.overrideWith((ref) => Stream.value(null)),
+            updateProvider.overrideWith(() => _FakeUpdate(const UpdateState())),
+            appVersionProvider.overrideWith((ref) async => '0.0.0'),
+            downloadDirProvider.overrideWith((ref) async => '/downloads'),
+            diskSpaceProvider.overrideWith((ref) => Stream.value(null)),
+            liveDownloadProvider.overrideWith(
+              (ref, id) => Stream.value(ref.watch(downloadItemProvider(id))),
+            ),
+            probeProvider.overrideWithValue(
+              (url) async => rd.ProbeResult(
+                filename: 'a.zip',
+                totalBytes: BigInt.from(2048),
+                resumable: true,
+                host: 'example.com',
+                fileType: 'archive',
+              ),
+            ),
+            destinationProvider.overrideWithValue(
+              ({required dir, required name, mimeType, required folderChosen}) async =>
+                  rd.Destination(folder: dir, filename: name, taken: false, freeName: name),
+            ),
+          ],
+          child: const MaterialApp(home: DesktopShell()),
+        ),
+      );
+      await tester.pump();
+      return downloads;
+    }
+
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key, {bool ctrl = false}) async {
+      if (ctrl) await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(key);
+      if (ctrl) await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
+
+    testWidgets('arrows pick a download, Enter does its main action', (tester) async {
+      final downloads = await pumpWindow(tester);
+      expect(find.text('Actions'), findsNothing);
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      // the pane opens on it, and the bar says what Enter and Ctrl K do
+      expect(find.byType(DetailScreen), findsOneWidget);
+      expect(find.text('Pause'), findsWidgets);
+      expect(find.text('Actions'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(downloads.paused, ['a']);
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(find.text('Resume'), findsWidgets);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(downloads.resumed, ['b']);
+
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(find.byType(DetailScreen), findsNothing);
+      expect(find.text('Actions'), findsNothing);
+    });
+
+    testWidgets('Ctrl K lists every action, and narrows them as you type', (tester) async {
+      final downloads = await pumpWindow(tester);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.keyK, ctrl: true);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Search actions…'), findsOneWidget);
+      // (the pane behind has its own Copy link and Remove, so these are the panel's)
+      expect(find.text('Run in off-peak hours'), findsOneWidget);
+      expect(find.text('Show in folder'), findsWidgets);
+
+      await tester.enterText(find.byType(TextField).last, 'rem');
+      await tester.pump();
+      expect(find.text('Run in off-peak hours'), findsNothing);
+      // typed: Ctrl Del is the field's, not Remove's
+      await press(tester, LogicalKeyboardKey.delete, ctrl: true);
+      expect(downloads.removed, isEmpty);
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(downloads.removed, ['a']);
+      expect(find.text('Search actions…'), findsNothing);
+    });
+
+    testWidgets('the search box runs a command', (tester) async {
+      final downloads = await pumpWindow(tester);
+      await press(tester, LogicalKeyboardKey.keyF, ctrl: true);
+      await tester.enterText(find.byType(TextField).first, 'pau');
+      await tester.pump();
+      expect(find.text('Pause all'), findsNWidgets(2)); // the page's button, and the offer
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(downloads.pausedAll, 1);
+      expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, isEmpty);
+    });
+
+    testWidgets('a link pasted into the search box downloads on Enter', (tester) async {
+      await pumpWindow(tester);
+      await press(tester, LogicalKeyboardKey.keyF, ctrl: true);
+      await tester.enterText(find.byType(TextField).first, 'https://example.com/a.zip');
+      await tester.pump();
+      expect(find.text('Download this link'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('New download'), findsOneWidget);
+      expect(find.text('https://example.com/a.zip'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('the quick add key opens Add with the copied link', (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+        call,
+      ) async {
+        if (call.method == 'Clipboard.getData') return {'text': 'https://example.com/a.zip'};
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await pumpWindow(tester);
+      expect(TrayService.instance.onQuickAdd, isNotNull);
+      TrayService.instance.onQuickAdd!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('New download'), findsOneWidget);
+      expect(find.text('Link detected on your clipboard'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets("an action's own keys work on the selected download", (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+        call,
+      ) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final downloads = await pumpWindow(tester);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(copied, _running.url);
+      // said in the status bar
+      expect(find.text('Link copied'), findsOneWidget);
+
+      await press(tester, LogicalKeyboardKey.keyT, ctrl: true);
+      expect(downloads.scheduled, [('a', true)]);
+
+      // not while typing in the search box
+      await press(tester, LogicalKeyboardKey.keyF, ctrl: true);
+      await tester.enterText(find.byType(TextField).first, 'first');
+      await press(tester, LogicalKeyboardKey.delete, ctrl: true);
+      expect(downloads.removed, isEmpty);
+      await tester.pump(const Duration(seconds: 4));
+    });
   });
 
   group('Several links', () {
@@ -1694,4 +1969,10 @@ void _mockLinks(
     };
   });
   addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+}
+
+/// The quick add key, held by another app.
+class _TakenKey extends QuickAddKeyNotifier {
+  @override
+  bool? build() => false;
 }
