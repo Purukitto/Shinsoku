@@ -64,7 +64,9 @@ desktop and 16 on a phone. Touch targets on a phone are at least 44 px.
 ## Layout
 
 **Desktop.** One top bar holds the logo, the search pill (Ctrl+F), Add URL and the
-window buttons; its empty parts move the window. Under it: the sidebar (the two
+window buttons; its empty parts move the window. The search pill is also where
+commands and pasted links go: what it offers drops down under it, the one Enter runs
+marked with its key; a link in it never filters the list. Under it: the sidebar (the two
 lists, By state, the Library, storage, Settings), the page, and for a selected
 download a pane on the right. A status bar runs along the bottom: what is going on
 at the left, and for the selected download what Enter does and **Actions Ctrl K**

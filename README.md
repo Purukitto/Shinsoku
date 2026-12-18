@@ -205,6 +205,11 @@ and you can type to narrow the list. Each action also has keys of its own:
 The status bar says what Enter and Ctrl+K will do. On a phone, a long press on a
 download lists the same actions.
 
+The search box does more than search. A few letters of a command (**Add URL**, **Add
+several links**, **Pause all**, **Resume all**, **Show Completed**, **Open Settings**)
+offer it under the box, and Enter runs it. A link pasted there is offered for download:
+one opens the Add dialog, several or a series open **Several links**.
+
 How the app looks, and the rules a new screen follows, are in
 [docs/design.md](docs/design.md).
 

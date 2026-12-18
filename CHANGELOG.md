@@ -31,6 +31,12 @@ the entry is marked **Breaking** under **Changed**.
   says what Enter and Ctrl K will do, and short news such as "Link copied" shows
   there too. The ⋯ menu lists the same actions with their keys. On Android, a long
   press on a download opens the same list.
+- **The search box runs commands and downloads links.** Type a few letters of a
+  command, such as "pau" for **Pause all** or "set" for **Open Settings**, and it is
+  offered under the box: Enter runs it, the arrow keys pick another. Paste a link and
+  Enter opens the Add dialog with it; paste several, or a series like `ep[1-12].mp4`,
+  and it opens **Several links** with them. On a phone, a link typed into the search
+  is offered for download in the same way.
 
 ### Changed
 

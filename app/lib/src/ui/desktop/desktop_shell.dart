@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
+import '../../models/box_commands.dart';
 import '../../models/download_item.dart';
 import '../../models/format.dart';
 import '../../models/links.dart';
@@ -198,13 +199,14 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     return KeyEventResult.ignored;
   }
 
-  void _showAddModal({bool fromClipboard = false}) {
+  void _showAddModal({bool fromClipboard = false, String? url}) {
     setState(() => _showClipBanner = false);
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.6),
       builder: (_) => AddDownloadModal(
         fromClipboard: fromClipboard,
+        initialUrl: url,
         onSeveral: (text) => _showAddMany(text: text),
         onStart:
             ({
@@ -267,6 +269,34 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     );
   }
 
+  /// What the search box runs, besides downloading a link pasted into it.
+  List<BoxCommand> get _commands {
+    final downloads = ref.read(downloadsProvider.notifier);
+    return [
+      BoxCommand('Add URL', _showAddModal, words: 'new download link'),
+      BoxCommand('Add several links', _showAddMany, words: 'batch list pattern import file'),
+      BoxCommand('Pause all', downloads.pauseAll, words: 'stop'),
+      BoxCommand('Resume all', downloads.resumeAll, words: 'start continue retry'),
+      BoxCommand('Show Downloading', () => _openActive(null), words: 'running list'),
+      BoxCommand('Show Completed', () => _openCompleted(null), words: 'finished done'),
+      BoxCommand(
+        'Open Settings',
+        () => _navigate(_DesktopView.settings),
+        words: 'preferences options',
+      ),
+    ];
+  }
+
+  /// A link pasted into the search box: one goes to the Add dialog, several
+  /// to the dialog for several links.
+  void _addFromBox(String text, int count) {
+    if (count == 1) {
+      _showAddModal(url: findLink(text) ?? text);
+    } else {
+      _showAddMany(text: text);
+    }
+  }
+
   /// A browser asked to be let in: come up and ask the user.
   Future<void> _askToPair(String browser, String code) async {
     await TrayService.instance.showFromTray();
@@ -318,7 +348,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
         ref.watch(downloadItemProvider(_selectedId!).select((it) => it != null));
     final search = switch (_view) {
       _DesktopView.completed => 'Search ${filter.kind?.label.toLowerCase() ?? 'finished'}',
-      _ => 'Search downloads',
+      _ => 'Search, run a command or paste a link',
     };
 
     final content = switch (_view) {
@@ -359,6 +389,8 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
               showClipBanner: _showClipBanner,
               onClipBannerTap: () => _showAddModal(fromClipboard: true),
               onAddUrl: _showAddModal,
+              commands: _commands,
+              onLinks: _addFromBox,
             ),
             Expanded(
               child: Row(
@@ -418,6 +450,8 @@ class _TopBar extends StatelessWidget {
     required this.showClipBanner,
     required this.onClipBannerTap,
     required this.onAddUrl,
+    required this.commands,
+    required this.onLinks,
   });
 
   final String search;
@@ -426,6 +460,8 @@ class _TopBar extends StatelessWidget {
   final bool showClipBanner;
   final VoidCallback onClipBannerTap;
   final VoidCallback onAddUrl;
+  final List<BoxCommand> commands;
+  final void Function(String text, int count) onLinks;
 
   @override
   Widget build(BuildContext context) {
@@ -453,6 +489,8 @@ class _TopBar extends StatelessWidget {
                 placeholder: search,
                 focusNode: searchFocus,
                 onTyped: onSearchTyped,
+                commands: commands,
+                onLinks: onLinks,
               ),
             ),
           ),
@@ -1094,13 +1132,23 @@ class _CaptureState extends ConsumerWidget {
 }
 
 /// The top bar's search box, kept in step with the list filter: a search
-/// cleared elsewhere (the no-match note's button) empties it too.
+/// cleared elsewhere (the no-match note's button) empties it too. It also
+/// runs commands, and downloads a link pasted into it: what it offers drops
+/// down under it, the arrow keys pick, Enter runs.
 class _ToolbarSearch extends ConsumerStatefulWidget {
-  const _ToolbarSearch({required this.placeholder, required this.focusNode, required this.onTyped});
+  const _ToolbarSearch({
+    required this.placeholder,
+    required this.focusNode,
+    required this.onTyped,
+    required this.commands,
+    required this.onLinks,
+  });
 
   final String placeholder;
   final FocusNode focusNode;
   final VoidCallback onTyped;
+  final List<BoxCommand> commands;
+  final void Function(String text, int count) onLinks;
 
   @override
   ConsumerState<_ToolbarSearch> createState() => _ToolbarSearchState();
@@ -1108,34 +1156,193 @@ class _ToolbarSearch extends ConsumerStatefulWidget {
 
 class _ToolbarSearchState extends ConsumerState<_ToolbarSearch> {
   late final TextEditingController _ctrl;
+  final _link = LayerLink();
+  final _drop = OverlayPortalController();
+  List<BoxCommand> _offers = const [];
+  int _at = 0;
 
   @override
   void initState() {
     super.initState();
     _ctrl = TextEditingController(text: ref.read(listFilterProvider).search);
+    widget.focusNode.addListener(_update);
   }
 
   @override
   void dispose() {
+    widget.focusNode.removeListener(_update);
     _ctrl.dispose();
     super.dispose();
+  }
+
+  bool get _holdsLink => linkTokens(_ctrl.text).isNotEmpty;
+
+  /// Works out what to offer for the text, and shows or hides it.
+  void _update() {
+    if (!mounted) return;
+    final offers = widget.focusNode.hasFocus
+        ? boxSuggestions(_ctrl.text, widget.commands, onLinks: widget.onLinks)
+        : const <BoxCommand>[];
+    setState(() {
+      _offers = offers;
+      _at = 0;
+    });
+    if (offers.isEmpty) {
+      _drop.hide();
+    } else {
+      _drop.show();
+    }
+  }
+
+  void _run(BoxCommand c) {
+    _ctrl.clear();
+    ref.read(listFilterProvider.notifier).clearSearch();
+    widget.focusNode.unfocus();
+    _update();
+    c.run();
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
+    if (_offers.isEmpty || (e is! KeyDownEvent && e is! KeyRepeatEvent)) {
+      return KeyEventResult.ignored;
+    }
+    switch (e.logicalKey) {
+      case LogicalKeyboardKey.arrowDown:
+        setState(() => _at = (_at + 1) % _offers.length);
+      case LogicalKeyboardKey.arrowUp:
+        setState(() => _at = (_at - 1 + _offers.length) % _offers.length);
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
+        _run(_offers[_at.clamp(0, _offers.length - 1)]);
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen(listFilterProvider.select((f) => f.search), (_, next) {
-      if (_ctrl.text != next) _ctrl.text = next;
+      // a link here was never the search
+      if (_ctrl.text != next && !_holdsLink) _ctrl.text = next;
     });
-    return SSearchInput(
-      width: double.infinity,
-      controller: _ctrl,
-      focusNode: widget.focusNode,
-      placeholder: widget.placeholder,
-      shortcut: 'Ctrl F',
-      onChanged: (text) {
-        ref.read(listFilterProvider.notifier).setSearch(text);
-        widget.onTyped();
-      },
+    return LayoutBuilder(
+      builder: (context, box) => OverlayPortal(
+        controller: _drop,
+        overlayChildBuilder: (_) => CompositedTransformFollower(
+          link: _link,
+          showWhenUnlinked: false,
+          targetAnchor: Alignment.bottomLeft,
+          offset: const Offset(0, 6),
+          child: Align(
+            alignment: Alignment.topLeft,
+            // a click on it isn't a click away from the box
+            child: TextFieldTapRegion(
+              child: _Offers(
+                width: box.maxWidth,
+                offers: _offers,
+                at: _at,
+                onHover: (i) => setState(() => _at = i),
+                onPick: _run,
+              ),
+            ),
+          ),
+        ),
+        child: CompositedTransformTarget(
+          link: _link,
+          child: Focus(
+            onKeyEvent: _onKey,
+            skipTraversal: true,
+            canRequestFocus: false,
+            child: SSearchInput(
+              width: double.infinity,
+              controller: _ctrl,
+              focusNode: widget.focusNode,
+              placeholder: widget.placeholder,
+              shortcut: 'Ctrl F',
+              onChanged: (text) {
+                // a link is to download, not to look for in the list
+                ref.read(listFilterProvider.notifier).setSearch(_holdsLink ? '' : text);
+                widget.onTyped();
+                _update();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the search box offers, under it: the one Enter runs is marked.
+class _Offers extends StatelessWidget {
+  const _Offers({
+    required this.width,
+    required this.offers,
+    required this.at,
+    required this.onHover,
+    required this.onPick,
+  });
+
+  final double width;
+  final List<BoxCommand> offers;
+  final int at;
+  final ValueChanged<int> onHover;
+  final ValueChanged<BoxCommand> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Material(
+      type: MaterialType.transparency,
+      child: Container(
+        width: width,
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: c.bg2,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: c.lineHi),
+          boxShadow: const [
+            BoxShadow(color: Color(0x80000000), blurRadius: 32, offset: Offset(0, 12)),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, o) in offers.indexed)
+              MouseRegion(
+                onEnter: (_) => onHover(i),
+                child: GestureDetector(
+                  onTap: () => onPick(o),
+                  behavior: HitTestBehavior.opaque,
+                  child: Container(
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: i == at ? c.bg3 : null,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      children: [
+                        Text(o.label, style: c.text.uiBase()),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            o.note,
+                            style: c.text.uiSm(color: c.low),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (i == at) KeyCaps(keysOf(enterKey)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

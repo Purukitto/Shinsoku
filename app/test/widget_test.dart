@@ -1432,6 +1432,21 @@ void main() {
     expect(update.installs, 1);
   });
 
+  testWidgets('a link typed into the phone search is offered for download', (tester) async {
+    _phone(tester);
+    await tester.pumpWidget(_phoneShell(_FakeDownloads([_running])));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).first, 'https://e.com/ep[1-3].mp4');
+    await tester.pump();
+    expect(find.text('Download 3 files'), findsOneWidget);
+    await tester.tap(find.text('Download 3 files'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AddManyModal), findsOneWidget);
+    expect(find.text('3 links'), findsOneWidget);
+  });
+
   testWidgets('a long press on a phone row lists every action', (tester) async {
     _phone(tester);
     final downloads = _FakeDownloads([_running]);
@@ -1484,6 +1499,19 @@ void main() {
             diskSpaceProvider.overrideWith((ref) => Stream.value(null)),
             liveDownloadProvider.overrideWith(
               (ref, id) => Stream.value(ref.watch(downloadItemProvider(id))),
+            ),
+            probeProvider.overrideWithValue(
+              (url) async => rd.ProbeResult(
+                filename: 'a.zip',
+                totalBytes: BigInt.from(2048),
+                resumable: true,
+                host: 'example.com',
+                fileType: 'archive',
+              ),
+            ),
+            destinationProvider.overrideWithValue(
+              ({required dir, required name, mimeType, required folderChosen}) async =>
+                  rd.Destination(folder: dir, filename: name, taken: false, freeName: name),
             ),
           ],
           child: const MaterialApp(home: DesktopShell()),
@@ -1542,6 +1570,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(downloads.removed, ['a']);
       expect(find.text('Search actions…'), findsNothing);
+    });
+
+    testWidgets('the search box runs a command', (tester) async {
+      final downloads = await pumpWindow(tester);
+      await press(tester, LogicalKeyboardKey.keyF, ctrl: true);
+      await tester.enterText(find.byType(TextField).first, 'pau');
+      await tester.pump();
+      expect(find.text('Pause all'), findsNWidgets(2)); // the page's button, and the offer
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(downloads.pausedAll, 1);
+      expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, isEmpty);
+    });
+
+    testWidgets('a link pasted into the search box downloads on Enter', (tester) async {
+      await pumpWindow(tester);
+      await press(tester, LogicalKeyboardKey.keyF, ctrl: true);
+      await tester.enterText(find.byType(TextField).first, 'https://example.com/a.zip');
+      await tester.pump();
+      expect(find.text('Download this link'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('New download'), findsOneWidget);
+      expect(find.text('https://example.com/a.zip'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets("an action's own keys work on the selected download", (tester) async {
