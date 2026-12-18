@@ -11,6 +11,8 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-18
+
 ### Added
 
 - **Add several links at once.** **Several links** in the Add dialog takes a list of
@@ -337,7 +339,8 @@ changes ship here.
 - Request headers attached to a download, including forwarded cookies, are stored in
   plain text in the app's data folder.
 
-[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Purukitto/Shinsoku/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Purukitto/Shinsoku/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Purukitto/Shinsoku/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Purukitto/Shinsoku/compare/v0.4.1...v0.5.0
