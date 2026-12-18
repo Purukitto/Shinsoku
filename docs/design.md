@@ -86,7 +86,9 @@ icons and a ⋯ menu.
 **Lists are tables**: sentence-case column names, every other row shaded, the
 selected row marked with a 2 px accent line on its left. As the table narrows it
 drops columns: speed and time left move under the name, then the progress bar does.
-Rarely used actions go in the row's ⋯ menu, not in more buttons.
+Rarely used actions go in the row's ⋯ menu, not in more buttons. Sorted by status,
+a list gets a `SectionHead` over each state (its name and count, the shading
+starting again under it); with one state in view there is none.
 
 **Phone.** A header with the logo and search; the page header; chips for the states
 there are; rows between hairlines; tabs along the bottom with a pill behind the
@@ -108,6 +110,7 @@ single column as the desktop pane.
 | `showSMenu` | A menu under the control that opened it |
 | `SSearchInput`, `SSegmented`, `SToggle`, `VoltSlider` | Inputs |
 | `KeyCaps` | Keys in small outlined caps, after an action or a hint |
+| `SectionHead`, `linesOf` | A header over each state's rows, when sorted by status |
 | `showActionPanel` | Ctrl K: one download's actions, narrowed as you type |
 | `VoltBar`, `ExtChip`, `ShinsokuLogo` | Progress, a file's kind, the mark |
 

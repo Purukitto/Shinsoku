@@ -52,6 +52,7 @@ class _ActiveScreenState extends ConsumerState<ActiveScreen> {
     // Only the ordered id list — this rebuilds on structural changes, not on
     // every progress tick. Each row watches its own item by id.
     final ids = ref.watch(visibleDownloadIdsProvider);
+    final lines = linesOf(ids, ref.watch(activeSectionsProvider));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -64,16 +65,18 @@ class _ActiveScreenState extends ConsumerState<ActiveScreen> {
               ? const SingleChildScrollView(child: NoMatches())
               : ListView.builder(
                   padding: const EdgeInsets.only(bottom: 24),
-                  itemCount: ids.length,
+                  itemCount: lines.length,
                   itemBuilder: (context, i) {
-                    final id = ids[i];
+                    final line = lines[i];
+                    if (line.head case final head?) return SectionHead(head);
+                    final id = line.id!;
                     final selected = id == widget.selectedId;
                     return RepaintBoundary(
                       key: selected ? _selectedRow : null,
                       child: DownloadRow(
                         key: ValueKey(id),
                         id: id,
-                        index: i,
+                        index: line.shade,
                         selected: selected,
                         onOpen: () => widget.onOpenDetail(id),
                       ),

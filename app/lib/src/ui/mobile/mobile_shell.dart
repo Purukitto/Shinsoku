@@ -523,6 +523,7 @@ class _DownloadingList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Structural changes only; each row watches its own item.
     final ids = ref.watch(visibleDownloadIdsProvider);
+    final lines = linesOf(ids, ref.watch(activeSectionsProvider));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -535,9 +536,11 @@ class _DownloadingList extends ConsumerWidget {
               : ListView.builder(
                   // bottom room for the add button
                   padding: const EdgeInsets.only(bottom: 96),
-                  itemCount: ids.length,
+                  itemCount: lines.length,
                   itemBuilder: (context, i) {
-                    final id = ids[i];
+                    final line = lines[i];
+                    if (line.head case final head?) return SectionHead(head, compact: true);
+                    final id = line.id!;
                     return RepaintBoundary(
                       child: MobileDownloadRow(key: ValueKey(id), id: id, onOpen: () => onOpen(id)),
                     );

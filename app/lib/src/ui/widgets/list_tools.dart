@@ -477,3 +477,54 @@ class NoMatches extends ConsumerWidget {
     );
   }
 }
+
+/// One line of a list: a download's id, or the header a section starts with.
+/// [shade] counts rows from the top of their section, for the zebra.
+typedef ListLine = ({String? id, ListSection? head, int shade});
+
+/// [ids] with a header line before each of [sections]; just the ids when
+/// there are fewer than two, as one header would say nothing new.
+List<ListLine> linesOf(List<String> ids, List<ListSection> sections) {
+  final heads = {
+    if (sections.length > 1)
+      for (final s in sections) s.start: s,
+  };
+  final out = <ListLine>[];
+  var shade = 0;
+  for (var i = 0; i < ids.length; i++) {
+    if (heads[i] case final head?) {
+      out.add((id: null, head: head, shade: 0));
+      shade = 0;
+    }
+    out.add((id: ids[i], head: null, shade: shade++));
+  }
+  return out;
+}
+
+/// The header over one state's downloads, while a list is sorted by status.
+class SectionHead extends StatelessWidget {
+  const SectionHead(this.section, {super.key, this.compact = false});
+
+  final ListSection section;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      height: 30,
+      alignment: Alignment.bottomLeft,
+      padding: EdgeInsets.fromLTRB(compact ? 16 : 24, 0, 16, 5),
+      child: Row(
+        children: [
+          Text(
+            section.state.label,
+            style: c.text.uiSm(color: c.mid).copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(width: 8),
+          Text('${section.count}', style: c.text.monoSm(color: c.low)),
+        ],
+      ),
+    );
+  }
+}

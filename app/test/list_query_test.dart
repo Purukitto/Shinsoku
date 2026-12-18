@@ -77,8 +77,19 @@ void main() {
       item('r2', 'a-running.bin', status: DownloadStatus.downloading, size: 70, addedDay: 1),
     ];
 
-    test('by status: running, then stopped, then waiting, newest first within each', () {
-      expect(ids(sortActive(list, ActiveSort.status)), ['r1', 'r2', 'p', 'e', 'q']);
+    test('by status: running, failed, paused, then waiting, newest first within each', () {
+      expect(ids(sortActive(list, ActiveSort.status)), ['r1', 'r2', 'e', 'p', 'q']);
+    });
+
+    test('a list sorted by status falls into one section per state', () {
+      final sorted = sortActive(list, ActiveSort.status);
+      expect(sectionsOf([for (final d in sorted) ActiveState.of(d)]), [
+        (state: ActiveState.running, start: 0, count: 2),
+        (state: ActiveState.failed, start: 2, count: 1),
+        (state: ActiveState.paused, start: 3, count: 1),
+        (state: ActiveState.waiting, start: 4, count: 1),
+      ]);
+      expect(sectionsOf(const []), isEmpty);
     });
 
     test('by when they were added', () {

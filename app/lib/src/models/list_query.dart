@@ -99,7 +99,7 @@ String dayGroup(DateTime at, DateTime now) {
 
 /// Order of the Downloading list.
 enum ActiveSort {
-  /// Running first, then stopped, then waiting; newest first within each.
+  /// Running first, then failed, paused and waiting; newest first within each.
   status('By status'),
   newest('Newest first'),
   oldest('Oldest first'),
@@ -134,10 +134,32 @@ bool matchesSearch(String query, {required String name, String host = '', String
 
 int _statusRank(DownloadStatus s) => switch (s) {
   DownloadStatus.downloading => 0,
-  DownloadStatus.paused || DownloadStatus.error => 1,
-  DownloadStatus.queued => 2,
-  DownloadStatus.completed => 3,
+  DownloadStatus.error => 1,
+  DownloadStatus.paused => 2,
+  DownloadStatus.queued => 3,
+  DownloadStatus.completed => 4,
 };
+
+/// A run of one state in a list sorted by status: what its header says, and
+/// where its downloads are.
+typedef ListSection = ({ActiveState state, int start, int count});
+
+/// The runs in [states], the states of a list's downloads in its order; a
+/// finished download (null) joins no run.
+List<ListSection> sectionsOf(List<ActiveState?> states) {
+  final out = <ListSection>[];
+  for (var i = 0; i < states.length; i++) {
+    final s = states[i];
+    if (s == null) continue;
+    if (out.isNotEmpty && out.last.state == s && out.last.start + out.last.count == i) {
+      final last = out.removeLast();
+      out.add((state: s, start: last.start, count: last.count + 1));
+    } else {
+      out.add((state: s, start: i, count: 1));
+    }
+  }
+  return out;
+}
 
 int _byName(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
 

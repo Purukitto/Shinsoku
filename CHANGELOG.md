@@ -32,6 +32,12 @@ the entry is marked **Breaking** under **Changed**.
   there too. The ⋯ menu lists the same actions with their keys. On Android, a long
   press on a download opens the same list.
 
+### Changed
+
+- **By status** now puts the Downloading list under a header for each state, Running,
+  Failed, Paused and Waiting, with how many each holds, on desktop and on a phone.
+  Failed downloads now come before paused ones, as they need you.
+
 ### Fixed
 
 - Two downloads with the same file name that started at the same moment could both

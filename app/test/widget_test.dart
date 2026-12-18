@@ -1233,12 +1233,16 @@ void main() {
     await tester.pumpWidget(_phoneShell(_FakeDownloads([_running, fedora])));
     await tester.pump();
     expect(find.text('ubuntu.iso'), findsOneWidget);
+    // sorted by status: a header over each state, under the chips
+    expect(find.byType(SectionHead), findsNWidgets(2));
 
-    await tester.tap(find.text('Paused'));
+    await tester.tap(find.text('Paused').first);
     await tester.pump();
     expect(find.text('ubuntu.iso'), findsNothing);
     expect(find.text('fedora.iso'), findsOneWidget);
     expect(find.text('Paused  1 of 2'), findsOneWidget);
+    // one state: no header
+    expect(find.byType(SectionHead), findsNothing);
 
     await tester.tap(find.text('All'));
     await tester.pump();
