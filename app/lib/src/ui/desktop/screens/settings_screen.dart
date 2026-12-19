@@ -25,6 +25,7 @@ import '../../../theme/colors.dart';
 import '../../../theme/text_styles.dart';
 import '../../widgets/folder_row.dart';
 import '../../widgets/s_btn.dart';
+import '../../widgets/settings_parts.dart';
 import '../../widgets/s_toggle.dart';
 import '../../widgets/segmented_control.dart';
 import '../../widgets/volt_slider.dart';
@@ -91,7 +92,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             icon: Icons.speed_rounded,
             title: 'Bandwidth',
             children: [
-              if (Platform.isAndroid) _wifiOnly(s, set),
+              if (isAndroid) _wifiOnly(s, set),
               _row(
                 'Download speed limit',
                 desc: '0 means unlimited — use the full pipe.',
@@ -129,7 +130,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             title: 'Files',
             children: [
               _downloadFolder(s, set),
-              if (Platform.isAndroid) _hiddenFolder(s, set),
+              if (isAndroid) _hiddenFolder(s, set),
               _row(
                 'Sort into category folders',
                 desc: 'Save into Videos, Images, Documents… subfolders of your download folder.',
@@ -423,34 +424,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Widget _card({required IconData icon, required String title, required List<Widget> children}) {
-    final c = context.colors;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(
-        color: c.bg1,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: c.line),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 16, bottom: 14),
-            child: Row(
-              children: [
-                Icon(icon, size: 16, color: c.mid),
-                const SizedBox(width: 10),
-                Text(title, style: c.text.head(size: 15)),
-              ],
-            ),
-          ),
-          ...children,
-        ],
-      ),
-    );
-  }
+  Widget _card({required IconData icon, required String title, required List<Widget> children}) =>
+      SettingsCard(icon: icon, title: title, children: children);
 
   Widget _row(
     String title, {
@@ -458,49 +433,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     TextStyle? descStyle,
     Widget? child,
     bool last = false,
-  }) {
-    final c = context.colors;
-    final text = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: c.text.uiMd().copyWith(fontWeight: FontWeight.w500, fontSize: 14)),
-        if (desc != null) ...[
-          const SizedBox(height: 3),
-          Text(desc, style: descStyle ?? c.text.uiBase(color: c.mid).copyWith(fontSize: 12.5)),
-        ],
-      ],
-    );
-    // On a phone a toggle stays beside its title; wider controls go below it.
-    final compact = isCompact(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      decoration: last
-          ? null
-          : BoxDecoration(
-              border: Border(top: BorderSide(color: c.line)),
-            ),
-      child: child == null
-          ? text
-          : compact && child is! SToggle
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [text, const SizedBox(height: 14), child],
-            )
-          : Row(
-              children: [
-                Expanded(child: text),
-                SizedBox(width: compact ? 16 : 24),
-                if (compact)
-                  child
-                else
-                  SizedBox(
-                    width: 230,
-                    child: Align(alignment: Alignment.centerRight, child: child),
-                  ),
-              ],
-            ),
-    );
-  }
+    String? note,
+  }) => SettingsRow(title, desc: desc, descStyle: descStyle, first: last, note: note, child: child);
 
   /// Where new downloads go: any folder. On Android a folder the app may not
   /// write to by path still works: files are saved in Shinsoku's own storage
@@ -516,11 +450,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final pickedName = s.downloadLabel.isNotEmpty ? s.downloadLabel : picked;
     return _row(
       'Download folder',
-      desc: unreachable
-          ? 'Can’t open $pickedName, so new downloads go to $shown.'
-          : target?.moveTo != null
-          ? '$shown\nSaved in Shinsoku’s own storage first, then moved here when done.'
-          : shown,
+      desc: unreachable ? 'Can’t open $pickedName, so new downloads go to $shown.' : shown,
+      note: !unreachable && target?.moveTo != null
+          ? 'Saved in Shinsoku’s own storage first, then moved here when done.'
+          : null,
       descStyle: unreachable
           ? c.text.uiBase(color: c.amber).copyWith(fontSize: 12.5)
           : c.text.monoSm(color: c.low).copyWith(fontSize: 12),

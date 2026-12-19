@@ -87,6 +87,14 @@ kotlin {
 dependencies {
     // FileProvider, for opening finished downloads
     implementation("androidx.core:core:1.13.1")
+    // the built-in browser: private tabs in a profile of their own, page
+    // scripts from the start of a document, messages from pages
+    implementation("androidx.webkit:webkit:1.12.1")
+    // the built-in browser's own DNS (DNS over HTTPS or TLS) loads pages itself
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // plain JVM tests of the browser's filter engine (src/test)
+    testImplementation("junit:junit:4.13.2")
 }
 
 flutter {

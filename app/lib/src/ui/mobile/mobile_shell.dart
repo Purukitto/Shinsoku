@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show AnyhowException;
 import 'package:material_ui/material_ui.dart';
 import '../../models/format.dart';
 import '../../models/links.dart';
+import '../../platform.dart';
+import '../../providers/browser_provider.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/list_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -10,6 +15,7 @@ import '../../providers/version_provider.dart';
 import '../../services/link_service.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
+import '../browser/browser_screen.dart';
 import '../desktop/modals/add_many_modal.dart';
 import '../desktop/modals/add_modal.dart';
 import '../desktop/screens/completed_screen.dart';
@@ -22,7 +28,10 @@ import '../widgets/s_btn.dart';
 import '../widgets/segmented_control.dart';
 import 'mobile_download_row.dart';
 
-enum _Tab { downloading, completed, settings }
+enum _Tab { downloading, completed, browser, settings }
+
+/// The built-in browser is Android's; other phones' builds don't have one.
+bool get _hasBrowser => isAndroid;
 
 /// The phone layout: one screen at a time, tabs along the bottom, and each
 /// download's page pushed on top so the system back gesture returns.
@@ -46,6 +55,9 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
   bool _searching = false;
   late final TextEditingController _search;
 
+  StreamSubscription<BrowserDownload>? _caught;
+  StreamSubscription<void>? _showBrowser;
+
   @override
   void initState() {
     super.initState();
@@ -53,10 +65,19 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
     WidgetsBinding.instance.addObserver(this);
     LinkService.listen(_onShared);
     _checkClipboard();
+    if (_hasBrowser) {
+      final browser = ref.read(browserProvider.notifier);
+      _caught = browser.downloads.listen(_onCaught);
+      _showBrowser = browser.shows.listen((_) {
+        if (mounted) setState(() => _tab = _Tab.browser);
+      });
+    }
   }
 
   @override
   void dispose() {
+    _caught?.cancel();
+    _showBrowser?.cancel();
     LinkService.stop();
     WidgetsBinding.instance.removeObserver(this);
     _search.dispose();
@@ -106,6 +127,45 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
     _showAdd(url: link);
   }
 
+  /// A download the browser caught: to the download waiting for a new link,
+  /// or one whose link expired, else to the Add dialog.
+  Future<void> _onCaught(BrowserDownload d) async {
+    final downloads = ref.read(downloadsProvider.notifier);
+    final browser = ref.read(browserProvider.notifier);
+    final waiting = ref.read(browserProvider).relinking;
+    try {
+      final id = await downloads.takeBrowserLink(
+        url: d.url,
+        filename: d.name,
+        headers: d.headers,
+        stream: d.stream,
+      );
+      if (id != null) {
+        browser.relinked(id);
+        final name = ref.read(downloadItemProvider(id))?.name ?? d.name ?? 'the download';
+        _say('Carrying on $name with the new link');
+        return;
+      }
+    } on AnyhowException catch (e) {
+      if (waiting != null) browser.relinked(waiting.id, error: e.message);
+      return;
+    }
+    if (!mounted) return;
+    _showAdd(url: d.url, headers: d.headers, name: d.name, stay: true);
+  }
+
+  void _say(String text) {
+    if (!mounted) return;
+    final c = context.colors;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: c.bg3,
+        content: Text(text, style: c.text.uiBase(color: c.hi)),
+      ),
+    );
+  }
+
   void _closeSearch() {
     _search.clear();
     ref.read(listFilterProvider.notifier).clearSearch();
@@ -115,14 +175,32 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
   void _openDetail(String id) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _DetailPage(id: id)));
 
-  void _showAdd({String? url, bool fromClipboard = false}) {
+  /// The Add dialog. From the browser ([stay]), with the [headers] and [name]
+  /// the page gave, and the browser stays in front once it starts.
+  void _showAdd({
+    String? url,
+    bool fromClipboard = false,
+    List<(String, String)> headers = const [],
+    String? name,
+    bool stay = false,
+  }) {
     final downloads = ref.read(downloadsProvider.notifier);
     if (url != null && url == _clipLink) setState(() => _clipLink = null);
+    void started(String what) {
+      if (stay) {
+        _say('Downloading $what');
+      } else {
+        setState(() => _tab = _Tab.downloading);
+      }
+    }
+
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.66),
       builder: (_) => AddDownloadModal(
         initialUrl: url,
+        initialHeaders: headers,
+        initialName: name,
         fromClipboard: fromClipboard,
         onSeveral: (text) => _showAddMany(text: text),
         onStart:
@@ -142,7 +220,7 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
                 scheduled: scheduled,
                 saveAs: saveAs,
               );
-              setState(() => _tab = _Tab.downloading);
+              started(saveAs.filename ?? name ?? 'it');
             },
         onStartStream:
             ({required url, required headers, title, required scheduled, required saveAs}) {
@@ -153,7 +231,7 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
                 scheduled: scheduled,
                 saveAs: saveAs,
               );
-              setState(() => _tab = _Tab.downloading);
+              started(saveAs.filename ?? title ?? 'the stream');
             },
       ),
     );
@@ -212,7 +290,8 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
       );
     });
     final clipLink = _clipLink;
-    final searching = _searching && _tab != _Tab.settings;
+    final browsing = _tab == _Tab.browser;
+    final searching = _searching && _tab != _Tab.settings && !browsing;
     // a link typed or pasted into the search box, offered for download
     final typed = searching ? ref.watch(listFilterProvider.select((f) => f.search.trim())) : '';
     final found = linkTokens(typed).isEmpty ? LinkScan.empty : scanLinks(typed);
@@ -235,6 +314,7 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
     String typed,
     List<String> typedLinks,
   ) {
+    final browsing = _tab == _Tab.browser;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value:
           (Theme.of(context).brightness == Brightness.dark
@@ -247,13 +327,15 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
           bottom: false,
           child: Column(
             children: [
-              _Header(
-                search: searching ? _search : null,
-                canSearch: _tab != _Tab.settings,
-                onSearch: () => setState(() => _searching = true),
-                onCloseSearch: _closeSearch,
-                onChanged: ref.read(listFilterProvider.notifier).setSearch,
-              ),
+              // the browser has its own address bar
+              if (!browsing)
+                _Header(
+                  search: searching ? _search : null,
+                  canSearch: _tab != _Tab.settings,
+                  onSearch: () => setState(() => _searching = true),
+                  onCloseSearch: _closeSearch,
+                  onChanged: ref.read(listFilterProvider.notifier).setSearch,
+                ),
               if (typedLinks.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -297,6 +379,9 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
                           )
                         : _DownloadingList(onOpen: _openDetail),
                   _Tab.completed => const CompletedScreen(),
+                  _Tab.browser => BrowserScreen(
+                    onLeave: () => setState(() => _tab = _Tab.downloading),
+                  ),
                   _Tab.settings => const Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -639,7 +724,8 @@ class _AddButton extends StatelessWidget {
   }
 }
 
-/// The three tabs. The current one sits on a soft pill behind its icon.
+/// The tabs: Downloading, Completed, Browser (Android) and Settings. The
+/// current one sits on a soft pill behind its icon.
 class _BottomNav extends StatelessWidget {
   const _BottomNav({required this.tab, required this.onSelect});
 
@@ -662,6 +748,7 @@ class _BottomNav extends StatelessWidget {
             children: [
               _item(c, _Tab.downloading, Icons.bolt_rounded, 'Downloading', c.accent),
               _item(c, _Tab.completed, Icons.check_circle_outline_rounded, 'Completed', c.mint),
+              if (_hasBrowser) _item(c, _Tab.browser, Icons.public_rounded, 'Browser', c.hi),
               _item(c, _Tab.settings, Icons.tune_rounded, 'Settings', c.hi),
             ],
           ),

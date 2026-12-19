@@ -7,6 +7,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
+import xyz.purukitto.shinsoku.browser.Browser
 
 /**
  * Starts Flutter with the process instead of with the window. Dart, and the
@@ -57,6 +58,8 @@ class ShinsokuApplication : Application() {
         MethodChannel(messenger, "shinsoku/downloads").setMethodCallHandler { call, result ->
             DownloadService.handle(this, call, result)
         }
+
+        Browser.init(this, engine)
 
         engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
         FlutterEngineCache.getInstance().put(ENGINE_ID, engine)

@@ -8,6 +8,7 @@ import '../../theme/text_styles.dart';
 import '../desktop/modals/refresh_modal.dart';
 import '../desktop/widgets/status_label.dart';
 import '../download_actions.dart';
+import '../widgets/action_sheet.dart';
 import '../widgets/ext_chip.dart';
 import '../widgets/s_btn.dart';
 import '../widgets/volt_bar.dart';
@@ -146,57 +147,13 @@ class MobileDownloadRow extends ConsumerWidget {
 /// Every action for [it] in a sheet from the bottom of the screen: the phone's
 /// Ctrl K.
 Future<void> showDownloadActionSheet(BuildContext context, WidgetRef ref, DownloadItem it) async {
-  final actions = downloadActions(it, ref);
-  final picked = await showModalBottomSheet<DownloadAction>(
-    context: context,
-    backgroundColor: context.colors.bg1,
-    showDragHandle: true,
-    builder: (sheet) {
-      final c = sheet.colors;
-      return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                it.name,
-                style: c.text.uiSm(color: c.low),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            for (final a in actions)
-              if (a == null)
-                Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 4), color: c.line)
-              else
-                InkWell(
-                  onTap: () => Navigator.pop(sheet, a),
-                  child: Container(
-                    height: 52,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Row(
-                      children: [
-                        Icon(a.icon, size: 20, color: a.danger ? c.danger : c.mid),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Text(
-                            a.label,
-                            style: c.text.uiMd(color: a.danger ? c.danger : c.hi),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      );
-    },
+  final picked = await showActionSheet<DownloadAction>(
+    context,
+    title: it.name,
+    items: [
+      for (final a in downloadActions(it, ref))
+        a == null ? null : SheetItem(a, a.label, icon: a.icon, danger: a.danger),
+    ],
   );
   if (picked != null && context.mounted) picked.run(context);
 }

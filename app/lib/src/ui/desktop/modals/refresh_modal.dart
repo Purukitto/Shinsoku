@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../models/download_item.dart';
 import '../../../models/format.dart';
 import '../../../platform.dart';
+import '../../../providers/browser_provider.dart';
 import '../../../providers/capture_provider.dart';
 import '../../../providers/downloads_provider.dart';
 import '../../../theme/colors.dart';
@@ -15,7 +17,15 @@ import '../../widgets/s_btn.dart';
 
 /// For a download whose link expired: opens the page it came from, where a
 /// fresh link is, and the dialog that takes it.
+/// On Android the page opens in the built-in browser, which hands the next
+/// download started there to this one.
 Future<void> getNewLink(BuildContext context, DownloadItem it) async {
+  if (Platform.isAndroid) {
+    return ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(browserProvider.notifier).relink(id: it.id, name: it.name, page: it.referrer);
+  }
   if (it.referrer case final page?) {
     unawaited(launchUrl(Uri.parse(page), mode: LaunchMode.externalApplication));
   }
@@ -193,6 +203,8 @@ class _RefreshLinkModalState extends ConsumerState<RefreshLinkModal> {
                   const SizedBox(height: 16),
                   if (_waiting)
                     _browserPanel(referrer)
+                  else if (Platform.isAndroid)
+                    _findInBrowser(it)
                   else if (isDesktop)
                     Text(
                       'Turn on Browser integration in Settings to catch the new link '
@@ -269,6 +281,31 @@ class _RefreshLinkModalState extends ConsumerState<RefreshLinkModal> {
           ],
         ),
       ),
+    );
+  }
+
+  /// Android: the built-in browser catches the new link instead of a paste.
+  Widget _findInBrowser(DownloadItem it) {
+    final c = context.colors;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            'Or start the download again in Shinsoku’s browser; it carries on from here.',
+            style: c.text.uiSm(color: c.mid),
+          ),
+        ),
+        const SizedBox(width: 10),
+        SBtn(
+          size: BtnSize.sm,
+          icon: Icons.public_rounded,
+          onPressed: () {
+            Navigator.pop(context);
+            ref.read(browserProvider.notifier).relink(id: it.id, name: it.name, page: it.referrer);
+          },
+          child: const Text('Open browser'),
+        ),
+      ],
     );
   }
 
