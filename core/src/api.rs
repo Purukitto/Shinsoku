@@ -297,10 +297,7 @@ pub fn disk_space(path: String) -> Option<DiskSpace> {
 /// runtime, not the engine's pool). An `.m3u8` URL is reported as an HLS stream
 /// without a HEAD, so the dialog routes Add → [`add_stream`]. `headers` are the
 /// ones the download will send (a cookie or login), so the probe sees what it sees.
-pub async fn probe_url(
-    url: String,
-    headers: Vec<(String, String)>,
-) -> anyhow::Result<ProbeResult> {
+pub async fn probe_url(url: String, headers: Vec<(String, String)>) -> anyhow::Result<ProbeResult> {
     if is_playlist_url(&url) {
         let stem = url
             .split(['?', '#'])
