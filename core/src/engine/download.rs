@@ -49,6 +49,11 @@ pub struct SaveAs {
     pub folder: Option<String>,
     /// What to do when the name is taken; `None` follows Settings.
     pub on_conflict: Option<NameConflict>,
+    /// Where the app moves the finished file to, when the engine can't write
+    /// there itself (an Android folder reached only through the system's
+    /// picker). The engine keeps it with the download and does nothing else
+    /// with it: the file is saved in `folder` (or the download folder) first.
+    pub move_to: Option<String>,
 }
 
 /// Where a file would land, for the Add dialog.
@@ -138,6 +143,10 @@ pub struct DownloadItem {
     /// Finished without downloading: a file with its name was already there.
     #[serde(default)]
     pub skipped: bool,
+    /// Where the app still has to move the finished file (see
+    /// [`SaveAs::move_to`]); cleared once it has, by `relocate`.
+    #[serde(default)]
+    pub move_to: Option<String>,
 }
 
 impl DownloadItem {

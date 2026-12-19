@@ -96,6 +96,8 @@ pub(crate) struct Shared {
     persist_lock: Mutex<()>,
     /// Download waiting for its next captured link (see [`QueueManager::await_link`]).
     refresh_target: Mutex<Option<RefreshTarget>>,
+    /// Nothing runs while set (see [`QueueManager::set_network_hold`]).
+    network_hold: AtomicBool,
 }
 
 /// A stopped download that the next link captured from the browser goes to,
@@ -159,6 +161,7 @@ impl QueueManager {
             store,
             persist_lock: Mutex::new(()),
             refresh_target: Mutex::new(None),
+            network_hold: AtomicBool::new(false),
         });
         // background loop: progress/speed, scheduler, emit
         let agg = shared.clone();
@@ -232,6 +235,7 @@ impl QueueManager {
     /// `.m3u8` links are queued as streams, links that aren't http(s) are left
     /// out, and past [`MAX_BATCH`] the rest are. Links that share a file name are
     /// all kept, as `name (1)` and so on, whatever the name rule.
+    #[allow(clippy::too_many_arguments)]
     pub fn add_batch(
         &self,
         urls: Vec<String>,
@@ -240,12 +244,14 @@ impl QueueManager {
         headers: Vec<(String, String)>,
         scheduled: bool,
         folder: Option<String>,
+        move_to: Option<String>,
     ) -> Vec<String> {
         let hls_conns = self.shared.max_connections.load(Ordering::Relaxed).max(1);
         let save = SaveAs {
             filename: None,
             folder,
             on_conflict: None,
+            move_to,
         };
         let mut items: Vec<DownloadItem> = urls
             .into_iter()
@@ -747,6 +753,75 @@ impl QueueManager {
     }
 
     /// What downloads that don't pick their own do when their name is taken.
+    /// Hold every download while `on`: running ones go back to waiting and
+    /// nothing starts, as on a phone set to download only on Wi-Fi that is on
+    /// mobile data. Letting go starts what was waiting, as slots allow.
+    pub fn set_network_hold(&self, on: bool) {
+        let was = self.shared.network_hold.swap(on, Ordering::Relaxed);
+        if on {
+            hold_running(&self.shared, |_| true);
+        } else if was {
+            schedule(&self.shared);
+        }
+    }
+
+    pub fn network_held(&self) -> bool {
+        self.shared.network_hold.load(Ordering::Relaxed)
+    }
+
+    /// Record that the app moved finished download `id` to `dest_path` (in
+    /// `dest_dir`, as `filename`), and that nothing is left to move. False when
+    /// there is no such finished download.
+    pub fn relocate(
+        &self,
+        id: &str,
+        dest_path: String,
+        dest_dir: String,
+        filename: String,
+    ) -> bool {
+        {
+            let mut inner = self.shared.inner.write().unwrap();
+            let Some(it) = inner.items.get_mut(id) else {
+                return false;
+            };
+            if !matches!(it.status, DownloadStatus::Completed) {
+                return false;
+            }
+            it.dest_path = dest_path;
+            it.dest_dir = dest_dir;
+            if !filename.is_empty() {
+                it.filename = filename;
+            }
+            it.move_to = None;
+        }
+        emit_item(&self.shared, id);
+        schedule_persist(&self.shared);
+        true
+    }
+
+    /// A link the app's own browser caught: to the download waiting for a new
+    /// link, else to one stopped on an expired link for the same file. `Ok(None)`
+    /// when neither takes it, so the app offers it as a new download; an error
+    /// says why the waiting download refused it.
+    pub async fn take_browser_link(
+        &self,
+        url: String,
+        filename: Option<String>,
+        headers: Vec<(String, String)>,
+        kind: DownloadKind,
+    ) -> Result<Option<String>> {
+        if let Some(r) = self
+            .take_captured_link(url.clone(), headers.clone(), kind)
+            .await
+        {
+            return r.map(Some);
+        }
+        if kind == DownloadKind::Hls {
+            return Ok(None);
+        }
+        Ok(self.take_for_expired(url, filename, headers).await)
+    }
+
     pub fn set_name_conflict(&self, rule: NameConflict) {
         self.shared
             .name_conflict
@@ -848,6 +923,9 @@ async fn aggregator(shared: Arc<Shared>) {
 /// Promote queued → running up to the simultaneous cap (oldest first).
 /// Scheduled downloads wait while off-peak hours are closed.
 fn schedule(shared: &Arc<Shared>) {
+    if shared.network_hold.load(Ordering::Relaxed) {
+        return;
+    }
     let max = shared.max_simultaneous.load(Ordering::Relaxed) as usize;
     let off_peak = in_off_peak(shared);
     let to_start: Vec<String> = {
@@ -885,12 +963,18 @@ fn hold_scheduled(shared: &Arc<Shared>) {
     if in_off_peak(shared) {
         return;
     }
+    hold_running(shared, |it| it.scheduled);
+}
+
+/// Send the running downloads `which` picks back to waiting: queued, so they
+/// start again once nothing holds them.
+fn hold_running(shared: &Arc<Shared>, which: impl Fn(&DownloadItem) -> bool) {
     let held: Vec<String> = {
         let mut inner = shared.inner.write().unwrap();
         inner
             .items
             .values_mut()
-            .filter(|it| it.scheduled && matches!(it.status, DownloadStatus::Downloading))
+            .filter(|it| which(it) && matches!(it.status, DownloadStatus::Downloading))
             .map(|it| {
                 // queued before the cancel, so the run's exit leaves it waiting
                 it.status = DownloadStatus::Queued;
@@ -1877,6 +1961,7 @@ fn http_item(
         folder_chosen,
         on_conflict: save.on_conflict,
         skipped: false,
+        move_to: save.move_to,
     }
 }
 
@@ -1935,6 +2020,7 @@ fn hls_item(
         folder_chosen,
         on_conflict: save.on_conflict,
         skipped: false,
+        move_to: save.move_to,
     }
 }
 

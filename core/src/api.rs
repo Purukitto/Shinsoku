@@ -8,7 +8,8 @@ use flutter_rust_bridge::frb;
 
 use crate::capture::CaptureHandle;
 use crate::engine::download::{
-    classify, Destination, DownloadItem, DownloadProgress, NameConflict, ProbeResult, SaveAs,
+    classify, Destination, DownloadItem, DownloadKind, DownloadProgress, NameConflict, ProbeResult,
+    SaveAs,
 };
 use crate::engine::retry::{describe, within, RetryPolicy};
 use crate::frb_generated::StreamSink;
@@ -86,8 +87,10 @@ pub fn add_stream(
 
 /// Queue many links in one step, in the order given (the first starts first),
 /// and return their ids. `.m3u8` links are queued as streams; links that
-/// aren't http(s) are left out. `folder` replaces `dest_dir` for all of them.
+/// aren't http(s) are left out. `folder` replaces `dest_dir` for all of them;
+/// `move_to` is where the app moves each finished file (see [`SaveAs`]).
 #[frb(sync)]
+#[allow(clippy::too_many_arguments)]
 pub fn add_downloads(
     engine: &ShinsokuEngine,
     urls: Vec<String>,
@@ -96,10 +99,17 @@ pub fn add_downloads(
     headers: Vec<(String, String)>,
     scheduled: bool,
     folder: Option<String>,
+    move_to: Option<String>,
 ) -> Vec<String> {
-    engine
-        .manager
-        .add_batch(urls, dest_dir, connections, headers, scheduled, folder)
+    engine.manager.add_batch(
+        urls,
+        dest_dir,
+        connections,
+        headers,
+        scheduled,
+        folder,
+        move_to,
+    )
 }
 
 /// Where a new download named `filename` would be saved from `dest_dir`, and
@@ -174,6 +184,50 @@ pub async fn refresh_download(
         .refresh_url(&id, url, None)
         .await
         .map_err(|e| anyhow::anyhow!(describe(&e)))
+}
+
+/// A link the app's own browser caught (`stream` for an HLS playlist): to the
+/// download waiting for a new link (see [`await_link`]), else to one stopped
+/// on an expired link for the same file. Returns that download's id, or `None`
+/// when neither takes it and the app offers it as a new download. Fails with
+/// the reason the waiting download refused it.
+pub async fn take_browser_link(
+    engine: &ShinsokuEngine,
+    url: String,
+    filename: Option<String>,
+    headers: Vec<(String, String)>,
+    stream: bool,
+) -> anyhow::Result<Option<String>> {
+    let kind = if stream {
+        DownloadKind::Hls
+    } else {
+        DownloadKind::Http
+    };
+    engine
+        .manager
+        .take_browser_link(url, filename, headers, kind)
+        .await
+        .map_err(|e| anyhow::anyhow!(describe(&e)))
+}
+
+/// Record where the app moved a finished download (see [`SaveAs`]): its new
+/// path or content link, the folder shown for it, and its name there.
+#[frb(sync)]
+pub fn relocate_download(
+    engine: &ShinsokuEngine,
+    id: String,
+    dest_path: String,
+    dest_dir: String,
+    filename: String,
+) -> bool {
+    engine.manager.relocate(&id, dest_path, dest_dir, filename)
+}
+
+/// Hold every download while `on` (running ones wait, nothing starts), as on
+/// a phone set to download only on Wi-Fi while it is on mobile data.
+#[frb(sync)]
+pub fn set_network_hold(engine: &ShinsokuEngine, on: bool) {
+    engine.manager.set_network_hold(on);
 }
 
 /// While set, the next link the browser extension captures goes to download

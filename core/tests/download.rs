@@ -1868,6 +1868,7 @@ async fn chosen_name_and_folder_are_kept() {
             filename: Some("re:named?.bin".into()),
             folder: Some(picked.to_string_lossy().to_string()),
             on_conflict: None,
+            move_to: None,
         },
     );
     assert_eq!(wait_done(&manager, &id).await, DownloadStatus::Completed);
@@ -1999,6 +2000,7 @@ async fn stream_keeps_a_chosen_name() {
             filename: Some("My clip.mp4".into()),
             folder: Some(dir.to_string_lossy().to_string()),
             on_conflict: None,
+            move_to: None,
         },
     );
     assert_eq!(wait_done(&manager, &id).await, DownloadStatus::Completed);
@@ -2031,6 +2033,7 @@ async fn a_batch_keeps_its_order_and_leaves_out_what_isnt_a_link() {
         vec![("Referer".into(), "http://127.0.0.1:9/".into())],
         true,
         None,
+        Some("content://tree/batch".into()),
     );
     assert_eq!(ids.len(), 4);
     let items: Vec<DownloadItem> = ids.iter().map(|id| manager.get(id).unwrap()).collect();
@@ -2039,6 +2042,10 @@ async fn a_batch_keeps_its_order_and_leaves_out_what_isnt_a_link() {
     assert_eq!(items[0].kind, DownloadKind::Http);
     assert_eq!(items[3].kind, DownloadKind::Hls);
     assert!(items.iter().all(|it| it.scheduled && it.headers.len() == 1));
+    // each keeps where the app moves it once it's done
+    assert!(items
+        .iter()
+        .all(|it| it.move_to.as_deref() == Some("content://tree/batch")));
     assert_eq!(items[0].connections, 4);
     // links that share a name keep both, whatever Settings say
     let rules: Vec<_> = items.iter().map(|it| it.on_conflict).collect();
@@ -2079,6 +2086,7 @@ async fn same_names_in_a_batch_are_all_kept() {
         vec![],
         false,
         None,
+        None,
     );
     let mut saved = Vec::new();
     for id in &ids {
@@ -2092,5 +2100,163 @@ async fn same_names_in_a_batch_are_all_kept() {
         ["blob (1).bin", "blob (2).bin", "blob (3).bin"].map(|n| dir.join(n))
     );
     assert_eq!(std::fs::read(&old).unwrap(), b"old");
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+/// Held for the network (a phone set to Wi-Fi only, on mobile data), a
+/// running download goes back to waiting with the bytes it has, nothing new
+/// starts, and both carry on once the hold lifts.
+#[tokio::test]
+async fn network_hold_stops_and_restarts_downloads() {
+    let data = Arc::new(make_data(600_000));
+    let (addr, gets) = serve_faulty(data.clone(), Arc::new(|_| Fault::None)).await;
+    let (manager, dir) = sched_manager("net_hold");
+    manager.set_speed_limit(150_000);
+    let running = manager.add(
+        format!("http://{addr}/run/blob.bin"),
+        dir.to_string_lossy().to_string(),
+        2,
+        vec![],
+        None,
+        false,
+    );
+    let it = wait_until(&manager, &running, |it| it.downloaded_bytes > 0).await;
+    assert_eq!(it.status, DownloadStatus::Downloading);
+
+    manager.set_network_hold(true);
+    assert!(manager.network_held());
+    let held = wait_until(&manager, &running, |it| it.status == DownloadStatus::Queued).await;
+    let kept = held.downloaded_bytes;
+    let later = manager.add(
+        format!("http://{addr}/later/blob.bin"),
+        dir.to_string_lossy().to_string(),
+        2,
+        vec![],
+        None,
+        false,
+    );
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let gets_while_held = gets.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(
+        gets.load(Ordering::SeqCst),
+        gets_while_held,
+        "fetched while held"
+    );
+    assert_eq!(manager.get(&later).unwrap().status, DownloadStatus::Queued);
+    assert_eq!(
+        manager.get(&running).unwrap().status,
+        DownloadStatus::Queued
+    );
+    assert!(manager.get(&running).unwrap().downloaded_bytes >= kept);
+
+    manager.set_speed_limit(0);
+    manager.set_network_hold(false);
+    for id in [&running, &later] {
+        assert_eq!(wait_done(&manager, id).await, DownloadStatus::Completed);
+        assert_saved(&manager, id, &data).await;
+    }
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+/// A download saved for the app to move keeps where to; once moved, the
+/// download points at its new place and has nothing left to move.
+#[tokio::test]
+async fn a_moved_download_points_at_its_new_place() {
+    let data = Arc::new(make_data(50_000));
+    let addr = serve(data.clone()).await;
+    let (manager, dir) = sched_manager("relocate");
+    let save = SaveAs {
+        move_to: Some("content://tree/primary%3AMovies".into()),
+        ..SaveAs::default()
+    };
+    let id = add_saved(&manager, addr, &dir, save);
+    assert_eq!(wait_done(&manager, &id).await, DownloadStatus::Completed);
+    let it = manager.get(&id).unwrap();
+    assert_eq!(
+        it.move_to.as_deref(),
+        Some("content://tree/primary%3AMovies")
+    );
+    let name = it.filename.clone();
+
+    assert!(manager.relocate(
+        &id,
+        "content://doc/primary%3AMovies%2Fclip.bin".into(),
+        "/storage/emulated/0/Movies".into(),
+        "clip.bin".into(),
+    ));
+    let it = manager.get(&id).unwrap();
+    assert_eq!(it.move_to, None);
+    assert_eq!(it.dest_path, "content://doc/primary%3AMovies%2Fclip.bin");
+    assert_eq!(it.dest_dir, "/storage/emulated/0/Movies");
+    assert_eq!(it.filename, "clip.bin");
+    assert_ne!(name, "clip.bin");
+    assert!(!manager.relocate("no-such-id", "a".into(), "b".into(), "c".into()));
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+/// The app's browser hands its links to the engine first: to the download
+/// waiting for a new link, else to one whose link expired, else back to the
+/// app for a new download.
+#[tokio::test]
+async fn browser_links_carry_on_waiting_and_expired_downloads() {
+    let data = Arc::new(make_data(200_000));
+    let fresh = serve(data.clone()).await;
+    let (manager, dir) = refresh_manager("browser_link");
+
+    // nothing waits and nothing matches: a new download
+    let url = format!("http://{fresh}/blob.bin?t=1");
+    let none = manager
+        .take_browser_link(
+            url.clone(),
+            Some("other.zip".into()),
+            vec![],
+            DownloadKind::Http,
+        )
+        .await
+        .unwrap();
+    assert_eq!(none, None);
+
+    // expired, matched by name
+    let expired = refused_at_once(&manager, &dir).await;
+    let taken = manager
+        .take_browser_link(
+            url.clone(),
+            Some("blob.bin".into()),
+            vec![],
+            DownloadKind::Http,
+        )
+        .await
+        .unwrap();
+    assert_eq!(taken.as_deref(), Some(expired.as_str()));
+    assert_eq!(
+        wait_done(&manager, &expired).await,
+        DownloadStatus::Completed
+    );
+
+    // waiting for a new link: a stream is refused with a reason, the file taken
+    let dropped = stopped_partway(&manager, &dir, data.clone()).await;
+    manager.await_link(Some(dropped.clone()));
+    let refused = manager
+        .take_browser_link(
+            format!("http://{fresh}/a.m3u8"),
+            None,
+            vec![],
+            DownloadKind::Hls,
+        )
+        .await;
+    assert!(refused.is_err());
+    assert_eq!(manager.refresh_target().unwrap().id, dropped);
+    let taken = manager
+        .take_browser_link(url, None, vec![], DownloadKind::Http)
+        .await
+        .unwrap();
+    assert_eq!(taken.as_deref(), Some(dropped.as_str()));
+    assert!(manager.refresh_target().is_none());
+    assert_eq!(
+        wait_done(&manager, &dropped).await,
+        DownloadStatus::Completed
+    );
+    assert_saved(&manager, &dropped, &data).await;
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }

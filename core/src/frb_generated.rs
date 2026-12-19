@@ -38,7 +38,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.9.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 84565;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1868511779;
 
 // Section: executor
 
@@ -140,6 +140,7 @@ fn wire__crate__api__add_downloads_impl(
             let api_headers = <Vec<(String, String)>>::sse_decode(&mut deserializer);
             let api_scheduled = <bool>::sse_decode(&mut deserializer);
             let api_folder = <Option<String>>::sse_decode(&mut deserializer);
+            let api_move_to = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let mut api_engine_guard = None;
@@ -166,6 +167,7 @@ fn wire__crate__api__add_downloads_impl(
                     api_headers,
                     api_scheduled,
                     api_folder,
+                    api_move_to,
                 ))?;
                 Ok(output_ok)
             })())
@@ -1212,6 +1214,64 @@ fn wire__crate__api__refresh_download_impl(
         },
     )
 }
+fn wire__crate__api__relocate_download_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "relocate_download",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_engine = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ShinsokuEngine>,
+            >>::sse_decode(&mut deserializer);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            let api_dest_path = <String>::sse_decode(&mut deserializer);
+            let api_dest_dir = <String>::sse_decode(&mut deserializer);
+            let api_filename = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_engine_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_engine,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_engine_guard = Some(api_engine.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_engine_guard = api_engine_guard.unwrap();
+                let output_ok = Result::<_, ()>::Ok(crate::api::relocate_download(
+                    &*api_engine_guard,
+                    api_id,
+                    api_dest_path,
+                    api_dest_dir,
+                    api_filename,
+                ))?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__remove_download_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1670,6 +1730,57 @@ fn wire__crate__api__set_name_conflict_impl(
         },
     )
 }
+fn wire__crate__api__set_network_hold_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_network_hold",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_engine = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ShinsokuEngine>,
+            >>::sse_decode(&mut deserializer);
+            let api_on = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_engine_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_engine,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_engine_guard = Some(api_engine.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_engine_guard = api_engine_guard.unwrap();
+                let output_ok = Result::<_, ()>::Ok({
+                    crate::api::set_network_hold(&*api_engine_guard, api_on);
+                })?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__set_off_peak_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1998,6 +2109,74 @@ fn wire__crate__api__subscribe_progress_impl(
         },
     )
 }
+fn wire__crate__api__take_browser_link_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "take_browser_link",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_engine = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ShinsokuEngine>,
+            >>::sse_decode(&mut deserializer);
+            let api_url = <String>::sse_decode(&mut deserializer);
+            let api_filename = <Option<String>>::sse_decode(&mut deserializer);
+            let api_headers = <Vec<(String, String)>>::sse_decode(&mut deserializer);
+            let api_stream = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let mut api_engine_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_engine,
+                                    0,
+                                    false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_engine_guard =
+                                        Some(api_engine.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_engine_guard = api_engine_guard.unwrap();
+                        let output_ok = crate::api::take_browser_link(
+                            &*api_engine_guard,
+                            api_url,
+                            api_filename,
+                            api_headers,
+                            api_stream,
+                        )
+                        .await?;
+                        Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__update_signing_known_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2210,6 +2389,7 @@ impl SseDecode for crate::engine::download::DownloadItem {
         let mut var_onConflict =
             <Option<crate::engine::download::NameConflict>>::sse_decode(deserializer);
         let mut var_skipped = <bool>::sse_decode(deserializer);
+        let mut var_moveTo = <Option<String>>::sse_decode(deserializer);
         return crate::engine::download::DownloadItem {
             id: var_id,
             url: var_url,
@@ -2246,6 +2426,7 @@ impl SseDecode for crate::engine::download::DownloadItem {
             folder_chosen: var_folderChosen,
             on_conflict: var_onConflict,
             skipped: var_skipped,
+            move_to: var_moveTo,
         };
     }
 }
@@ -2575,10 +2756,12 @@ impl SseDecode for crate::engine::download::SaveAs {
         let mut var_folder = <Option<String>>::sse_decode(deserializer);
         let mut var_onConflict =
             <Option<crate::engine::download::NameConflict>>::sse_decode(deserializer);
+        let mut var_moveTo = <Option<String>>::sse_decode(deserializer);
         return crate::engine::download::SaveAs {
             filename: var_filename,
             folder: var_folder,
             on_conflict: var_onConflict,
+            move_to: var_moveTo,
         };
     }
 }
@@ -2698,7 +2881,8 @@ fn pde_ffi_dispatcher_primary_impl(
         22 => wire__crate__api__plan_destination_impl(port, ptr, rust_vec_len, data_len),
         23 => wire__crate__api__probe_url_impl(port, ptr, rust_vec_len, data_len),
         24 => wire__crate__api__refresh_download_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__subscribe_progress_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__subscribe_progress_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__take_browser_link_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2723,21 +2907,23 @@ fn pde_ffi_dispatcher_sync_impl(
         19 => wire__crate__api__link_wait_impl(ptr, rust_vec_len, data_len),
         20 => wire__crate__api__pause_all_impl(ptr, rust_vec_len, data_len),
         21 => wire__crate__api__pause_download_impl(ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__remove_download_impl(ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__resume_all_impl(ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__resume_download_impl(ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__set_capture_dir_impl(ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__set_capture_keys_impl(ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__set_categorize_impl(ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__set_max_connections_impl(ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__set_max_simultaneous_impl(ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__set_name_conflict_impl(ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__set_off_peak_impl(ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__set_scheduled_impl(ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__set_speed_limit_bps_impl(ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__start_capture_server_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__stop_capture_server_impl(ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__update_signing_known_impl(ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__relocate_download_impl(ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__remove_download_impl(ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__resume_all_impl(ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__resume_download_impl(ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__set_capture_dir_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__set_capture_keys_impl(ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__set_categorize_impl(ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__set_max_connections_impl(ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__set_max_simultaneous_impl(ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__set_name_conflict_impl(ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__set_network_hold_impl(ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__set_off_peak_impl(ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__set_scheduled_impl(ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__set_speed_limit_bps_impl(ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__start_capture_server_impl(ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__stop_capture_server_impl(ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__update_signing_known_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2887,6 +3073,7 @@ impl flutter_rust_bridge::IntoDart for crate::engine::download::DownloadItem {
             self.folder_chosen.into_into_dart().into_dart(),
             self.on_conflict.into_into_dart().into_dart(),
             self.skipped.into_into_dart().into_dart(),
+            self.move_to.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3041,6 +3228,7 @@ impl flutter_rust_bridge::IntoDart for crate::engine::download::SaveAs {
             self.filename.into_into_dart().into_dart(),
             self.folder.into_into_dart().into_dart(),
             self.on_conflict.into_into_dart().into_dart(),
+            self.move_to.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3271,6 +3459,7 @@ impl SseEncode for crate::engine::download::DownloadItem {
         <bool>::sse_encode(self.folder_chosen, serializer);
         <Option<crate::engine::download::NameConflict>>::sse_encode(self.on_conflict, serializer);
         <bool>::sse_encode(self.skipped, serializer);
+        <Option<String>>::sse_encode(self.move_to, serializer);
     }
 }
 
@@ -3555,6 +3744,7 @@ impl SseEncode for crate::engine::download::SaveAs {
         <Option<String>>::sse_encode(self.filename, serializer);
         <Option<String>>::sse_encode(self.folder, serializer);
         <Option<crate::engine::download::NameConflict>>::sse_encode(self.on_conflict, serializer);
+        <Option<String>>::sse_encode(self.move_to, serializer);
     }
 }
 
