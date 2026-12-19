@@ -11,7 +11,7 @@ import '../rust/engine/download.dart' show NameConflict;
 /// User-tunable engine + app settings. Engine-applied values (connections,
 /// simultaneous, download limit, categorize, name rule, off-peak hours) are pushed into the Rust
 /// core on load and on change; the rest gate app-side behaviour (download folder,
-/// clipboard monitor, notifications, appearance, list order) or are stored for a
+/// Wi-Fi only, clipboard monitor, notifications, appearance, list order) or are stored for a
 /// feature not yet active (upload cap — there is no seeding/upload path in the engine
 /// yet).
 class AppSettings {
@@ -22,6 +22,10 @@ class AppSettings {
     this.categorize = true,
     this.nameConflict = NameConflict.rename,
     this.downloadDir = '',
+    this.downloadTree = '',
+    this.downloadLabel = '',
+    this.hiddenFolder = false,
+    this.wifiOnly = false,
     this.clipboardMonitor = true,
     this.quickAddKey = true,
     this.notifyWhenDone = true,
@@ -50,6 +54,21 @@ class AppSettings {
   /// Where new downloads go; empty means the platform default (see
   /// `downloadDirProvider`).
   final String downloadDir;
+
+  /// Android: the folder picker's link to the download folder, when Android
+  /// lets the engine write there only through it; finished files are then
+  /// moved in from [downloadDir], a staging folder. Empty otherwise.
+  final String downloadTree;
+
+  /// Android: what to show for the picked download folder.
+  final String downloadLabel;
+
+  /// Android: new downloads go to Shinsoku's own folder, which the gallery
+  /// and other apps don't see.
+  final bool hiddenFolder;
+
+  /// Android: downloads run only on Wi-Fi, and wait on mobile data.
+  final bool wifiOnly;
   final bool clipboardMonitor;
 
   /// Alt+Shift+D in any app brings up the Add dialog (Windows).
@@ -94,6 +113,10 @@ class AppSettings {
     bool? categorize,
     NameConflict? nameConflict,
     String? downloadDir,
+    String? downloadTree,
+    String? downloadLabel,
+    bool? hiddenFolder,
+    bool? wifiOnly,
     bool? clipboardMonitor,
     bool? quickAddKey,
     bool? notifyWhenDone,
@@ -116,6 +139,10 @@ class AppSettings {
     categorize: categorize ?? this.categorize,
     nameConflict: nameConflict ?? this.nameConflict,
     downloadDir: downloadDir ?? this.downloadDir,
+    downloadTree: downloadTree ?? this.downloadTree,
+    downloadLabel: downloadLabel ?? this.downloadLabel,
+    hiddenFolder: hiddenFolder ?? this.hiddenFolder,
+    wifiOnly: wifiOnly ?? this.wifiOnly,
     clipboardMonitor: clipboardMonitor ?? this.clipboardMonitor,
     quickAddKey: quickAddKey ?? this.quickAddKey,
     notifyWhenDone: notifyWhenDone ?? this.notifyWhenDone,
@@ -140,6 +167,10 @@ class AppSettings {
     'categorize': categorize,
     'nameConflict': nameConflict.name,
     'downloadDir': downloadDir,
+    'downloadTree': downloadTree,
+    'downloadLabel': downloadLabel,
+    'hiddenFolder': hiddenFolder,
+    'wifiOnly': wifiOnly,
     'clipboardMonitor': clipboardMonitor,
     'quickAddKey': quickAddKey,
     'notifyWhenDone': notifyWhenDone,
@@ -167,6 +198,10 @@ class AppSettings {
       categorize: m['categorize'] as bool? ?? d.categorize,
       nameConflict: NameConflict.values.asNameMap()[m['nameConflict']] ?? d.nameConflict,
       downloadDir: m['downloadDir'] as String? ?? d.downloadDir,
+      downloadTree: m['downloadTree'] as String? ?? d.downloadTree,
+      downloadLabel: m['downloadLabel'] as String? ?? d.downloadLabel,
+      hiddenFolder: m['hiddenFolder'] as bool? ?? d.hiddenFolder,
+      wifiOnly: m['wifiOnly'] as bool? ?? d.wifiOnly,
       clipboardMonitor: m['clipboardMonitor'] as bool? ?? d.clipboardMonitor,
       quickAddKey: m['quickAddKey'] as bool? ?? d.quickAddKey,
       notifyWhenDone: m['notifyWhenDone'] as bool? ?? d.notifyWhenDone,

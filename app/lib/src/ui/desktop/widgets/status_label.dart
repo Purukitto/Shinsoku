@@ -7,6 +7,7 @@ import '../../widgets/pill.dart';
 /// status column, [StatusLabel] for a pill.
 String stateWord(DownloadItem it) => switch (it.status) {
   DownloadStatus.downloading => 'Downloading',
+  DownloadStatus.queued when it.networkHeld => 'Wi-Fi only',
   DownloadStatus.queued when it.scheduled => 'Off-peak',
   DownloadStatus.queued => 'Waiting',
   DownloadStatus.paused => 'Paused',
@@ -39,6 +40,7 @@ class StatusLabel extends StatelessWidget {
       DownloadStatus.completed => PillTone.mint,
     };
     final word = switch (item.status) {
+      DownloadStatus.queued when item.networkHeld => 'Waiting for Wi-Fi',
       DownloadStatus.queued when item.scheduled => 'Waits for off-peak hours',
       DownloadStatus.queued => 'Waiting for a free slot',
       _ => stateWord(item),

@@ -295,8 +295,12 @@ pub fn disk_space(path: String) -> Option<DiskSpace> {
 
 /// HEAD-probe a URL for the Add dialog. One-shot client (runs on the bridge
 /// runtime, not the engine's pool). An `.m3u8` URL is reported as an HLS stream
-/// without a HEAD, so the dialog routes Add → [`add_stream`].
-pub async fn probe_url(url: String) -> anyhow::Result<ProbeResult> {
+/// without a HEAD, so the dialog routes Add → [`add_stream`]. `headers` are the
+/// ones the download will send (a cookie or login), so the probe sees what it sees.
+pub async fn probe_url(
+    url: String,
+    headers: Vec<(String, String)>,
+) -> anyhow::Result<ProbeResult> {
     if is_playlist_url(&url) {
         let stem = url
             .split(['?', '#'])
@@ -319,7 +323,7 @@ pub async fn probe_url(url: String) -> anyhow::Result<ProbeResult> {
     }
     let client = build_client();
     let stall = RetryPolicy::default().stall_timeout;
-    let info = within(stall, probe(&client, &url, &build_headers(&[]))).await??;
+    let info = within(stall, probe(&client, &url, &build_headers(&headers))).await??;
     let filename = info.filename.clone().unwrap_or_else(|| {
         url.split('?')
             .next()

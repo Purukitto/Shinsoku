@@ -59,6 +59,8 @@ class MobileDownloadRow extends ConsumerWidget {
         ? (it.error ?? 'Failed', c.danger)
         : active
         ? ('${fmtSpeed(it.speedBps)}${eta != null ? ' · ${fmtEta(eta)}' : ''}', c.mid)
+        : it.waitingForWifi
+        ? ('Waiting for Wi-Fi', c.amber)
         : it.waitingForOffPeak
         ? ('Waiting for off-peak hours', c.amber)
         : it.status == DownloadStatus.queued

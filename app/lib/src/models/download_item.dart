@@ -65,6 +65,13 @@ class DownloadItem {
   /// Finished without downloading: a file with its name was already there.
   final bool skipped;
 
+  /// Android: the picked folder the finished file still has to be moved into.
+  final String? moveTo;
+
+  /// Downloads are held for the network: the phone is on mobile data and
+  /// downloads run only on Wi-Fi.
+  final bool networkHeld;
+
   const DownloadItem({
     required this.id,
     required this.name,
@@ -95,12 +102,17 @@ class DownloadItem {
     this.scheduled = false,
     this.linkExpired = false,
     this.skipped = false,
+    this.moveTo,
+    this.networkHeld = false,
   });
 
   double get progress => totalBytes > 0 ? downloadedBytes / totalBytes : 0.0;
 
   /// Scheduled and waiting for off-peak hours to begin.
-  bool get waitingForOffPeak => scheduled && status == DownloadStatus.queued;
+  bool get waitingForOffPeak => scheduled && status == DownloadStatus.queued && !networkHeld;
+
+  /// Waiting for Wi-Fi: it would run, but the phone is on mobile data.
+  bool get waitingForWifi => networkHeld && status == DownloadStatus.queued;
 
   int? get etaSeconds {
     if (speedBps <= 0 || status != DownloadStatus.downloading) return null;
@@ -137,6 +149,7 @@ class DownloadItem {
     bool? scheduled,
     bool? linkExpired,
     bool? skipped,
+    bool? networkHeld,
   }) => DownloadItem(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -167,6 +180,8 @@ class DownloadItem {
     scheduled: scheduled ?? this.scheduled,
     linkExpired: linkExpired ?? this.linkExpired,
     skipped: skipped ?? this.skipped,
+    moveTo: moveTo,
+    networkHeld: networkHeld ?? this.networkHeld,
   );
 }
 

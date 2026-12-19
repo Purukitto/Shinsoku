@@ -1140,11 +1140,12 @@ fn wire__crate__api__probe_url_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_url = <String>::sse_decode(&mut deserializer);
+            let api_headers = <Vec<(String, String)>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::probe_url(api_url).await?;
+                        let output_ok = crate::api::probe_url(api_url, api_headers).await?;
                         Ok(output_ok)
                     })()
                     .await,

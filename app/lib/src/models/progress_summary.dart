@@ -11,6 +11,7 @@ class ProgressSummary {
     required this.totalBytes,
     required this.speedBps,
     this.name,
+    this.heldForWifi = false,
   });
 
   static const idle = ProgressSummary(
@@ -25,11 +26,13 @@ class ProgressSummary {
   /// failed and scheduled downloads don't count: nothing is happening to them.
   factory ProgressSummary.of(Iterable<DownloadItem> items) {
     var active = 0, running = 0, downloaded = 0, total = 0, speed = 0;
+    var held = false;
     String? name;
     for (final it in items) {
       final isRunning = it.status == DownloadStatus.downloading;
       if (!isRunning && (it.status != DownloadStatus.queued || it.waitingForOffPeak)) continue;
       active++;
+      held |= it.waitingForWifi;
       name = it.name;
       if (isRunning) {
         running++;
@@ -48,6 +51,7 @@ class ProgressSummary {
       totalBytes: total,
       speedBps: speed,
       name: active == 1 ? name : null,
+      heldForWifi: held,
     );
   }
 
@@ -59,6 +63,9 @@ class ProgressSummary {
 
   /// The file's name when exactly one download is active.
   final String? name;
+
+  /// Some wait for Wi-Fi, the phone being on mobile data.
+  final bool heldForWifi;
 
   bool get isIdle => active == 0;
 
@@ -75,7 +82,7 @@ class ProgressSummary {
 
   /// "45.0% · 12.3 MB/s · 2m 10s left".
   String get detail {
-    if (running == 0) return 'Waiting to start';
+    if (running == 0) return heldForWifi ? 'Waiting for Wi-Fi' : 'Waiting to start';
     final p = progress;
     final eta = etaSeconds;
     return [
@@ -93,8 +100,10 @@ class ProgressSummary {
       other.downloadedBytes == downloadedBytes &&
       other.totalBytes == totalBytes &&
       other.speedBps == speedBps &&
-      other.name == name;
+      other.name == name &&
+      other.heldForWifi == heldForWifi;
 
   @override
-  int get hashCode => Object.hash(active, running, downloadedBytes, totalBytes, speedBps, name);
+  int get hashCode =>
+      Object.hash(active, running, downloadedBytes, totalBytes, speedBps, name, heldForWifi);
 }

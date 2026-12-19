@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.webkit.MimeTypeMap
-import androidx.core.content.FileProvider
 import java.io.File
 
 /**
@@ -28,7 +27,7 @@ object FinishedNotice {
         }
         val id = (args["id"] as Number).toInt()
         val text = args["text"] as String?
-        val tap = (args["path"] as String?)?.let { view(context, it) }
+        val tap = (args["path"] as String?)?.let { view(context, it, args["name"] as String?) }
             ?: context.packageManager.getLaunchIntentForPackage(context.packageName)
         val notification = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
@@ -50,15 +49,11 @@ object FinishedNotice {
     }
 
     /** Opens [path] in an app for its type; null when no app takes it. */
-    private fun view(context: Context, path: String): Intent? {
-        val file = File(path)
-        val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: return null
-        val uri = try {
-            FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-        } catch (e: IllegalArgumentException) {
-            // outside the folders the provider shares
-            return null
-        }
+    private fun view(context: Context, path: String, name: String?): Intent? {
+        val ext = (name ?: File(path).name).substringAfterLast('.', "").lowercase()
+        val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: return null
+        // a file, or the content link of one moved into a picked folder
+        val uri = Storage.shareable(context, path) ?: return null
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, type)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)

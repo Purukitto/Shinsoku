@@ -26,6 +26,15 @@ class HeaderList extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A row for each of [headers], as a browser's download brings them.
+  void addAll(Iterable<(String, String)> headers) {
+    for (final (name, value) in headers) {
+      add();
+      _rows.last.$1.text = name;
+      _rows.last.$2.text = value;
+    }
+  }
+
   void removeAt(int i) {
     final (name, value) = _rows.removeAt(i);
     name.dispose();

@@ -9,12 +9,13 @@ import '../../../models/download_item.dart';
 import '../../../models/format.dart';
 import '../../../models/links.dart';
 import '../../../platform.dart';
-import '../../../providers/downloads_provider.dart';
 import '../../../providers/settings_provider.dart';
+import '../../../services/storage_service.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/text_styles.dart';
 import '../../widgets/bolt_icon.dart';
 import '../../widgets/ext_chip.dart';
+import '../../widgets/folder_row.dart';
 import '../../widgets/pill.dart';
 import '../../widgets/s_btn.dart';
 import 'add_parts.dart';
@@ -26,7 +27,7 @@ typedef StartMany =
       required int connections,
       required List<(String, String)> headers,
       required bool scheduled,
-      String? folder,
+      PickedFolder? folder,
     });
 
 /// Adds several links at once: typed or pasted one per line, taken from any
@@ -58,7 +59,7 @@ class _AddManyModalState extends ConsumerState<AddManyModal> {
 
   late double _conns = ref.read(settingsProvider).maxConnections.toDouble();
   bool _scheduled = false;
-  String? _folder;
+  PickedFolder? _folder;
   bool _advanced = false;
   final _headers = HeaderList();
 
@@ -135,18 +136,6 @@ class _AddManyModalState extends ConsumerState<AddManyModal> {
       selection: TextSelection.collapsed(offset: text.length),
     );
     _say('${_links(links.length)} from $from');
-  }
-
-  Future<void> _pickFolder() async {
-    final path = await FileSelectorPlatform.instance.getDirectoryPathWithOptions(
-      FileDialogOptions(
-        initialDirectory: _folder,
-        confirmButtonText: 'Save here',
-        canCreateDirectories: true,
-      ),
-    );
-    if (path == null || path.isEmpty || !mounted) return;
-    setState(() => _folder = path);
   }
 
   @override
@@ -467,40 +456,13 @@ class _AddManyModalState extends ConsumerState<AddManyModal> {
     ];
   }
 
-  /// The folder they go to; on desktop any other folder can be picked.
+  /// The folder they go to, and any other folder.
   Widget _folderRow(SColors c) {
-    final folder = _folder ?? ref.watch(downloadDirProvider).value ?? '';
     final sorted = _folder == null && ref.watch(settingsProvider.select((s) => s.categorize));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Icon(Icons.folder_outlined, size: 15, color: c.low),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                folder.isEmpty ? '…' : folder,
-                style: c.text.monoSm(color: c.mid),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (isDesktop) ...[
-              if (_folder != null) ...[
-                const SizedBox(width: 6),
-                SBtn(
-                  kind: BtnKind.plain,
-                  size: BtnSize.sm,
-                  onPressed: () => setState(() => _folder = null),
-                  child: const Text('Use default'),
-                ),
-              ],
-              const SizedBox(width: 6),
-              SBtn(size: BtnSize.sm, onPressed: _pickFolder, child: const Text('Change')),
-            ],
-          ],
-        ),
+        SaveFolderRow(picked: _folder, onChanged: (f) => setState(() => _folder = f)),
         if (sorted) ...[
           const SizedBox(height: 4),
           Padding(

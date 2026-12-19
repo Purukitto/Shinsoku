@@ -153,7 +153,10 @@ abstract class RustLibApi extends BaseApi {
     required bool folderChosen,
   });
 
-  Future<ProbeResult> crateApiProbeUrl({required String url});
+  Future<ProbeResult> crateApiProbeUrl({
+    required String url,
+    required List<(String, String)> headers,
+  });
 
   Future<void> crateApiRefreshDownload({
     required ShinsokuEngine engine,
@@ -880,12 +883,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  Future<ProbeResult> crateApiProbeUrl({required String url}) {
+  Future<ProbeResult> crateApiProbeUrl({
+    required String url,
+    required List<(String, String)> headers,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(url, serializer);
+          sse_encode_list_record_string_string(headers, serializer);
           pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23, port: port_);
         },
         codec: SseCodec(
@@ -893,14 +900,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiProbeUrlConstMeta,
-        argValues: [url],
+        argValues: [url, headers],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiProbeUrlConstMeta =>
-      const TaskConstMeta(debugName: "probe_url", argNames: ["url"]);
+      const TaskConstMeta(debugName: "probe_url", argNames: ["url", "headers"]);
 
   @override
   Future<void> crateApiRefreshDownload({

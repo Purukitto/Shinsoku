@@ -204,9 +204,10 @@ Future<DiskSpace?> diskSpace({required String path}) =>
 
 /// HEAD-probe a URL for the Add dialog. One-shot client (runs on the bridge
 /// runtime, not the engine's pool). An `.m3u8` URL is reported as an HLS stream
-/// without a HEAD, so the dialog routes Add → [`add_stream`].
-Future<ProbeResult> probeUrl({required String url}) =>
-    RustLib.instance.api.crateApiProbeUrl(url: url);
+/// without a HEAD, so the dialog routes Add → [`add_stream`]. `headers` are the
+/// ones the download will send (a cookie or login), so the probe sees what it sees.
+Future<ProbeResult> probeUrl({required String url, required List<(String, String)> headers}) =>
+    RustLib.instance.api.crateApiProbeUrl(url: url, headers: headers);
 
 void setMaxConnections({required ShinsokuEngine engine, required int n}) =>
     RustLib.instance.api.crateApiSetMaxConnections(engine: engine, n: n);

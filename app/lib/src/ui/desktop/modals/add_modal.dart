@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,10 +9,12 @@ import '../../../platform.dart';
 import '../../../providers/downloads_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../rust/engine/download.dart' as rd;
+import '../../../services/storage_service.dart';
 import '../../../theme/colors.dart';
 import '../../../theme/text_styles.dart';
 import '../../widgets/bolt_icon.dart';
 import '../../widgets/ext_chip.dart';
+import '../../widgets/folder_row.dart';
 import '../../widgets/s_btn.dart';
 import '../../widgets/segmented_control.dart';
 import '../../widgets/pill.dart';
@@ -48,6 +49,8 @@ class AddDownloadModal extends ConsumerStatefulWidget {
     required this.onStartStream,
     this.fromClipboard = false,
     this.initialUrl,
+    this.initialHeaders = const [],
+    this.initialName,
     this.onSeveral,
   });
 
@@ -76,6 +79,13 @@ class AddDownloadModal extends ConsumerStatefulWidget {
   /// it is the link already read from the clipboard, which isn't read again.
   final String? initialUrl;
 
+  /// Headers [initialUrl] needs, such as the cookie and page a browser sends
+  /// with it; they go in Request headers.
+  final List<(String, String)> initialHeaders;
+
+  /// The name the page gave [initialUrl]'s file, kept over the link's own.
+  final String? initialName;
+
   /// Opens the dialog for several links, with the text typed or pasted here;
   /// called once this dialog has closed.
   final void Function(String text)? onSeveral;
@@ -99,7 +109,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
   // what happens when the name is taken there
   final _nameCtrl = TextEditingController();
   String _plannedName = '';
-  String? _folder;
+  PickedFolder? _folder;
   rd.Destination? _dest;
   late rd.NameConflict _rule = ref.read(settingsProvider).nameConflict == rd.NameConflict.overwrite
       ? rd.NameConflict.overwrite
@@ -116,9 +126,13 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
   String? _error;
   String _probedUrl = '';
 
+  /// The headers the last probe sent, to probe again when they change.
+  String _probedHeaders = '';
+
   @override
   void initState() {
     super.initState();
+    _headers.addAll(widget.initialHeaders);
     if (widget.initialUrl case final url?) {
       _ctrl.text = url;
       _scheduleProbe();
@@ -127,9 +141,17 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
     }
     _ctrl.addListener(_onChanged);
     _nameCtrl.addListener(_onNameChanged);
-    _headers.addListener(_redraw);
+    _headers.addListener(_onHeadersChanged);
     _checksumCtrl.addListener(_redraw);
   }
+
+  /// A cookie or login typed in can change what the link serves.
+  void _onHeadersChanged() {
+    setState(() {});
+    if (_headerKey != _probedHeaders && _probe != null) _scheduleProbe();
+  }
+
+  String get _headerKey => [for (final (k, v) in _headers.collect()) '$k:$v'].join('\n');
 
   void _redraw() => setState(() {});
 
@@ -148,6 +170,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
     _ctrl.dispose();
     _nameCtrl.dispose();
     _checksumCtrl.dispose();
+    _headers.removeListener(_onHeadersChanged);
     _headers.dispose();
     super.dispose();
   }
@@ -180,7 +203,9 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
   }
 
   /// The probe flags an `.m3u8` link with this MIME (see `probe_url` in the core).
-  bool get _isHls => _probe?.mimeType == 'application/vnd.apple.mpegurl';
+  bool get _isHls => _probe != null && _isHlsResult(_probe!);
+
+  static bool _isHlsResult(rd.ProbeResult p) => p.mimeType == 'application/vnd.apple.mpegurl';
 
   void _onChanged() {
     final text = _ctrl.text.trim();
@@ -231,15 +256,20 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
       _error = null;
     });
     try {
-      final res = await ref.read(probeProvider)(url);
+      _probedHeaders = _headerKey;
+      final res = await ref.read(probeProvider)(url, _headers.collect());
       if (!mounted || _ctrl.text.trim() != url) return;
+      // a browser names the file from the page's own download, which a HEAD
+      // request may not be told
+      final given = url == widget.initialUrl ? widget.initialName?.trim() ?? '' : '';
+      final name = given.isNotEmpty && !_isHlsResult(res) ? given : res.filename;
       setState(() {
         _probe = res;
         _probedUrl = url;
         _probing = false;
         _dest = null;
-        _plannedName = res.filename; // looked up just below, not again on the change
-        _nameCtrl.text = res.filename;
+        _plannedName = name; // looked up just below, not again on the change
+        _nameCtrl.text = name;
       });
       _planDest();
     } catch (_) {
@@ -272,7 +302,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
     _plannedName = _nameCtrl.text;
     final folder = _folder;
     try {
-      final String dir = folder ?? await ref.read(downloadDirProvider.future);
+      final String dir = folder?.path ?? await ref.read(downloadDirProvider.future);
       final d = await ref.read(destinationProvider)(
         dir: dir,
         name: _name,
@@ -285,20 +315,8 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
     }
   }
 
-  Future<void> _pickFolder() async {
-    final path = await FileSelectorPlatform.instance.getDirectoryPathWithOptions(
-      FileDialogOptions(
-        initialDirectory: _dest?.folder ?? _folder,
-        confirmButtonText: 'Save here',
-        canCreateDirectories: true,
-      ),
-    );
-    if (path == null || path.isEmpty || !mounted) return;
-    _setFolder(path);
-  }
-
-  void _setFolder(String? path) {
-    setState(() => _folder = path);
+  void _setFolder(PickedFolder? folder) {
+    setState(() => _folder = folder);
     _planDest();
   }
 
@@ -306,9 +324,10 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
     final name = _nameCtrl.text.trim();
     return rd.SaveAs(
       filename: name.isEmpty || name == probe.filename ? null : name,
-      folder: _folder,
+      folder: _folder?.path,
       // the choice shown here; otherwise Settings decides
       onConflict: _dest?.taken == true ? _rule : null,
+      moveTo: _folder?.moveTo,
     );
   }
 
@@ -337,38 +356,9 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
     );
   }
 
-  /// The folder it lands in; on desktop any other folder can be picked.
-  Widget _folderRow() {
-    final c = context.colors;
-    final folder = _dest?.folder ?? _folder ?? '';
-    return Row(
-      children: [
-        Icon(Icons.folder_outlined, size: 15, color: c.low),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            folder.isEmpty ? '…' : folder,
-            style: c.text.monoSm(color: c.mid),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (isDesktop) ...[
-          if (_folder != null) ...[
-            const SizedBox(width: 6),
-            SBtn(
-              kind: BtnKind.plain,
-              size: BtnSize.sm,
-              onPressed: () => _setFolder(null),
-              child: const Text('Use default'),
-            ),
-          ],
-          const SizedBox(width: 6),
-          SBtn(size: BtnSize.sm, onPressed: _pickFolder, child: const Text('Change')),
-        ],
-      ],
-    );
-  }
+  /// The folder it lands in, and any other folder.
+  Widget _folderRow() =>
+      SaveFolderRow(picked: _folder, folder: _dest?.folder, onChanged: _setFolder);
 
   /// When a file with this name is already there: keep both, or replace it.
   Widget _takenNotice(rd.Destination dest) {

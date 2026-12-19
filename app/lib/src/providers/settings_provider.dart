@@ -7,6 +7,7 @@ import '../models/list_query.dart';
 import '../rust/api.dart' as rust;
 import '../rust/engine/download.dart' show NameConflict;
 import '../services/settings_service.dart';
+import '../services/storage_service.dart';
 import 'downloads_provider.dart';
 
 const _bytesPerMb = 1024 * 1024;
@@ -99,7 +100,21 @@ class SettingsNotifier extends Notifier<AppSettings> {
   }
 
   /// Empty [path] goes back to the platform default. Only new downloads move.
-  void setDownloadDir(String path) => _set(state.copyWith(downloadDir: path));
+  void setDownloadDir(String path) =>
+      _set(state.copyWith(downloadDir: path, downloadTree: '', downloadLabel: ''));
+
+  /// A folder picked with Android's folder picker; null goes back to the default.
+  void setDownloadFolder(PickedFolder? folder) => _set(
+    state.copyWith(
+      downloadDir: folder?.path ?? '',
+      downloadTree: folder?.tree ?? '',
+      downloadLabel: folder?.label ?? '',
+    ),
+  );
+
+  void setHiddenFolder(bool on) => _set(state.copyWith(hiddenFolder: on));
+
+  void setWifiOnly(bool on) => _set(state.copyWith(wifiOnly: on));
 
   void setClipboardMonitor(bool on) => _set(state.copyWith(clipboardMonitor: on));
 

@@ -54,7 +54,10 @@ class DownloadService implements ProgressSink, FinishSink {
       'text': notice.body,
       'failed': notice.failed,
       // tapping the notice for a finished file opens it
-      if (!notice.failed && notice.single != null) 'path': notice.single!.path,
+      if (!notice.failed && notice.single != null) ...{
+        'path': notice.single!.path,
+        'name': notice.single!.name,
+      },
     });
   }
 

@@ -64,14 +64,24 @@ class FinishReporter {
     _timer = null;
     final items = [
       for (final it in _latest)
-        if (_pending.contains(it.id)) it,
+        if (_pending.contains(it.id) && !_moving(it)) it,
     ];
-    _pending.clear();
+    _pending.removeAll(items.map((it) => it.id));
+    // one still moving waits for the next change to the list (the move's
+    // own); a retried one drops out
+    _pending.retainWhere((id) => _latest.any((it) => it.id == id && _moving(it)));
     if (!enabled) return;
     for (final notice in FinishNotice.of(items)) {
       sink.notify(notice);
     }
   }
+
+  /// On its way into a picked folder (Android): announced once there, so
+  /// tapping the notice opens it where it ends up. Not for long, though.
+  static bool _moving(DownloadItem it) =>
+      it.moveTo != null &&
+      it.status == DownloadStatus.completed &&
+      DateTime.now().difference(it.completedAt ?? DateTime.now()) < const Duration(minutes: 2);
 
   void dispose() => _timer?.cancel();
 }

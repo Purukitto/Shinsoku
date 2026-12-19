@@ -76,7 +76,8 @@ class DetailScreen extends ConsumerWidget {
       // its own folder: the download folder may have changed since it was added
       (
         'Folder',
-        it.path.isNotEmpty
+        // a file moved into a picked folder on Android has a content link
+        it.path.isNotEmpty && !it.path.startsWith('content://')
             ? File(it.path).parent.path
             : it.folder.isNotEmpty
             ? it.folder
@@ -115,11 +116,11 @@ class DetailScreen extends ConsumerWidget {
             child: const Text('Get a new link'),
           )
         : done
-        ? (isDesktop
+        ? (isDesktop || Platform.isAndroid
               ? SBtn(
                   kind: BtnKind.solid,
                   icon: Icons.open_in_new_rounded,
-                  onPressed: () => FileActions.open(it.path),
+                  onPressed: () => FileActions.open(it.path, name: it.name),
                   child: const Text('Open'),
                 )
               : null)

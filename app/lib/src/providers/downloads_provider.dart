@@ -8,18 +8,23 @@ import '../models/download_item.dart';
 import '../models/list_query.dart';
 import '../rust/api.dart' as rust;
 import '../rust/engine/download.dart' as rd;
+import '../services/storage_service.dart';
 import 'list_provider.dart';
+import 'network_provider.dart';
 import 'settings_provider.dart';
 
 /// Single engine instance. Requires `RustLib.init()` (see main). Overridden in
 /// `main()` with the persistent store path; this fallback runs in-memory.
 final engineProvider = Provider<rust.ShinsokuEngine>((ref) => rust.createEngine(dbPath: ''));
 
-/// Reads a link's name and size for the Add dialog; swapped out by the
-/// screenshot harness and tests.
-final probeProvider = Provider<Future<rd.ProbeResult> Function(String url)>(
+/// Reads a link's name and size for the Add dialog, sending the headers the
+/// download will (a cookie or a login); swapped out by the screenshot harness
+/// and tests.
+typedef ProbeLink = Future<rd.ProbeResult> Function(String url, List<(String, String)> headers);
+
+final probeProvider = Provider<ProbeLink>(
   (ref) =>
-      (url) => rust.probeUrl(url: url),
+      (url, headers) => rust.probeUrl(url: url, headers: headers),
 );
 
 /// Where a new download would be saved and whether its name is taken there,
@@ -43,21 +48,51 @@ final destinationProvider = Provider<DestinationLookup>(
       ),
 );
 
-/// Android side of storage (see `MainActivity.kt`).
+/// Android side of storage (see `ShinsokuApplication.kt`).
 const _storage = MethodChannel('shinsoku/storage');
 
 /// Where new downloads go: the folder picked in Settings, else the default.
-final downloadDirProvider = FutureProvider<String>((ref) async {
-  final picked = ref.watch(settingsProvider.select((s) => s.downloadDir));
-  if (picked.isNotEmpty) {
+final downloadDirProvider = FutureProvider<String>(
+  (ref) async => (await ref.watch(saveTargetProvider.future)).path,
+);
+
+/// Where new downloads go, and on Android whether each finished file is then
+/// moved into a picked folder (see [PickedFolder]): the hidden folder when it
+/// is on, else the folder picked in Settings, else the default.
+final saveTargetProvider = FutureProvider<PickedFolder>((ref) async {
+  final s = ref.watch(
+    settingsProvider.select(
+      (s) => (
+        dir: s.downloadDir,
+        tree: s.downloadTree,
+        label: s.downloadLabel,
+        hidden: s.hiddenFolder,
+      ),
+    ),
+  );
+  if (Platform.isAndroid && s.hidden) {
+    if (await ref.watch(hiddenDirProvider.future) case final dir?) {
+      return PickedFolder(path: dir, label: hiddenLabel);
+    }
+  }
+  if (s.dir.isNotEmpty) {
     try {
-      return (await Directory(picked).create(recursive: true)).path;
+      final dir = (await Directory(s.dir).create(recursive: true)).path;
+      // a picked folder's grant goes when the app is reinstalled
+      if (s.tree.isEmpty || await AndroidStorage.granted(s.tree)) {
+        return PickedFolder(path: dir, tree: s.tree, label: s.label);
+      }
     } catch (_) {
       /* gone or read-only, like an unplugged drive: use the default instead */
     }
   }
-  return ref.watch(defaultDownloadDirProvider.future);
+  return PickedFolder(path: await ref.watch(defaultDownloadDirProvider.future));
 });
+
+/// Android: Shinsoku's own folder, which the gallery and other apps don't see.
+final hiddenDirProvider = FutureProvider<String?>(
+  (ref) async => Platform.isAndroid ? AndroidStorage.hiddenDir() : null,
+);
 
 /// Default dest: a Shinsoku folder in the shared Download folder on Android, the
 /// OS Downloads dir on desktop, else app documents.
@@ -167,6 +202,7 @@ DownloadItem _map(rd.DownloadItem r) => DownloadItem(
   scheduled: r.scheduled,
   linkExpired: r.linkExpired,
   skipped: r.skipped,
+  moveTo: r.moveTo,
 );
 
 // ── live download list ────────────────────────────────────────────────────────
@@ -176,11 +212,23 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
   bool _refreshScheduled = false;
   final Set<String> _recordedComplete = {};
 
+  /// Downloads are held for the network (see [networkHoldProvider]).
+  bool _held = false;
+
+  /// Finished files being moved into a picked folder.
+  final Set<String> _moving = {};
+
   @override
   List<DownloadItem> build() {
     final engine = ref.watch(engineProvider);
     _sub = rust.subscribeProgress(engine: engine).listen(_onProgress);
     ref.onDispose(() => _sub?.cancel());
+    _held = ref.read(networkHoldProvider);
+    ref.listen(networkHoldProvider, (_, held) {
+      _held = held;
+      rust.setNetworkHold(engine: engine, on_: held);
+      state = [for (final i in state) i.copyWith(networkHeld: held)];
+    }, fireImmediately: true);
     _refresh();
     return const [];
   }
@@ -188,11 +236,68 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
   /// Full sync from the engine (startup + structural changes).
   Future<void> _refresh() async {
     final engine = ref.read(engineProvider);
-    final items = (await rust.getDownloads(engine: engine)).map(_map).toList();
+    final items = [
+      for (final r in await rust.getDownloads(engine: engine)) _map(r).copyWith(networkHeld: _held),
+    ];
     for (final it in items) {
       if (it.status == DownloadStatus.completed) _recordComplete(it);
     }
     state = items;
+    _moveFinished(items);
+  }
+
+  /// Moves finished files into the picked folders they're bound for, once
+  /// hashed (the hash reads the file where it was saved). One that can't be
+  /// moved stays where it is and is tried again on the next start.
+  void _moveFinished(List<DownloadItem> items) {
+    for (final it in items) {
+      final tree = it.moveTo;
+      if (tree == null || it.status != DownloadStatus.completed) continue;
+      if (it.checksum == null && !it.skipped) continue;
+      if (!_moving.add(it.id)) continue;
+      _moveOne(it, tree);
+    }
+  }
+
+  Future<void> _moveOne(DownloadItem it, String tree) async {
+    try {
+      // a category subfolder under the download folder goes along
+      final parent = File(it.path).parent.path;
+      final rel = parent.length > it.folder.length && parent.startsWith(it.folder)
+          ? parent.substring(it.folder.length + 1)
+          : '';
+      final moved = await AndroidStorage.moveInto(it.path, tree, rel);
+      rust.relocateDownload(
+        engine: ref.read(engineProvider),
+        id: it.id,
+        destPath: moved.path,
+        destDir: moved.dir,
+        filename: moved.name,
+      );
+      await _refresh();
+    } catch (_) {
+      /* kept where it was saved; tried again on the next start */
+    }
+  }
+
+  /// Moves a finished download out of the hidden folder into [dir].
+  Future<bool> moveOut(String id, String dir) async {
+    final it = state.where((i) => i.id == id).firstOrNull;
+    if (it == null) return false;
+    try {
+      final moved = await AndroidStorage.moveTo(it.path, dir);
+      rust.relocateDownload(
+        engine: ref.read(engineProvider),
+        id: id,
+        destPath: moved.path,
+        destDir: moved.dir,
+        filename: moved.name,
+      );
+      await _refresh();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   void _scheduleRefresh() {
@@ -262,9 +367,12 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       completedDownloads.insert(0, record);
       return;
     }
-    // the checksum comes in after the file is done
+    // the checksum comes in after the file is done, and the file may move
     final i = completedDownloads.indexWhere((d) => d.id == it.id);
-    if (i >= 0 && completedDownloads[i].checksum == null && it.checksum != null) {
+    if (i >= 0 &&
+        ((completedDownloads[i].checksum == null && it.checksum != null) ||
+            completedDownloads[i].path != it.path ||
+            completedDownloads[i].name != it.name)) {
       completedDownloads[i] = record;
     }
   }
@@ -278,7 +386,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     rd.SaveAs saveAs = const rd.SaveAs(),
   }) async {
     final engine = ref.read(engineProvider);
-    final dir = await ref.read(downloadDirProvider.future);
+    final (dir, save) = await _target(saveAs);
     rust.addDownload(
       engine: engine,
       url: url,
@@ -287,7 +395,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       headers: headers,
       expectedChecksum: expectedChecksum,
       scheduled: scheduled,
-      saveAs: saveAs,
+      saveAs: save,
     );
     _refresh();
   }
@@ -299,18 +407,19 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     required int connections,
     List<(String, String)> headers = const [],
     bool scheduled = false,
-    String? folder,
+    PickedFolder? folder,
   }) async {
     final engine = ref.read(engineProvider);
-    final dir = await ref.read(downloadDirProvider.future);
+    final target = await ref.read(saveTargetProvider.future);
     rust.addDownloads(
       engine: engine,
       urls: urls,
-      destDir: dir,
+      destDir: target.path,
       connections: connections,
       headers: headers,
       scheduled: scheduled,
-      folder: folder,
+      folder: folder?.path,
+      moveTo: folder == null ? target.moveTo : folder.moveTo,
     );
     _refresh();
   }
@@ -325,7 +434,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     rd.SaveAs saveAs = const rd.SaveAs(),
   }) async {
     final engine = ref.read(engineProvider);
-    final dir = await ref.read(downloadDirProvider.future);
+    final (dir, save) = await _target(saveAs);
     rust.addStream(
       engine: engine,
       url: url,
@@ -333,9 +442,46 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       headers: headers,
       title: title,
       scheduled: scheduled,
-      saveAs: saveAs,
+      saveAs: save,
     );
     _refresh();
+  }
+
+  /// The download folder, and [saveAs] bound for the picked folder its
+  /// finished file moves into, when it picked none of its own.
+  Future<(String, rd.SaveAs)> _target(rd.SaveAs saveAs) async {
+    final target = await ref.read(saveTargetProvider.future);
+    if (saveAs.folder != null || target.moveTo == null) return (target.path, saveAs);
+    return (
+      target.path,
+      rd.SaveAs(
+        filename: saveAs.filename,
+        folder: saveAs.folder,
+        onConflict: saveAs.onConflict,
+        moveTo: target.moveTo,
+      ),
+    );
+  }
+
+  /// A link the built-in browser caught, offered to the download waiting for
+  /// a new link and then to one whose link expired. Returns the download that
+  /// took it, null when none did (it's then a new download), or throws with
+  /// why the waiting download refused it.
+  Future<String?> takeBrowserLink({
+    required String url,
+    String? filename,
+    List<(String, String)> headers = const [],
+    bool stream = false,
+  }) async {
+    final id = await rust.takeBrowserLink(
+      engine: ref.read(engineProvider),
+      url: url,
+      filename: filename,
+      headers: headers,
+      stream: stream,
+    );
+    if (id != null) _refresh();
+    return id;
   }
 
   void pause(String id) {
