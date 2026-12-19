@@ -14,7 +14,7 @@ beyond that.
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Windows app | Done | Portable zip, no installer yet |
-| Android app | Partial | Android 11 and later, in a phone layout, saving to `Download/Shinsoku`. APKs on each GitHub release; not on Google Play yet |
+| Android app | Partial | Android 11 and later, in a phone layout. APKs on each GitHub release; not on Google Play yet |
 | Linux app | Done | A tarball on each release, no distribution package yet |
 
 ## Downloading
@@ -24,25 +24,25 @@ beyond that.
 | Multi-part downloads, up to 32 parts | Partial | The engine takes up to 32; the UI stops at 16 |
 | Pause and resume, across restarts | Done | |
 | Automatic retry that never corrupts the file | Done | |
-| Refresh an expired link | Done | Paste a new link, or catch it from the browser |
+| Refresh an expired link | Done | Paste a new link, or catch it from the browser: the extension on desktop, the built-in browser on Android |
 | Resume on its own after the app is killed | Partial | Interrupted downloads come back paused; scheduled ones wait for off-peak hours again |
 | Simultaneous downloads, up to 30 | Partial | 1–8 in Settings; the engine takes 16 |
 | Speed limiter | Done | One global limit |
 | Scheduler: start and stop at set times | Done | Scheduled downloads run during off-peak hours, on the days you pick |
 | Daily download or data limit | Not started | |
-| Wi-Fi only, pause on mobile data | Not started | *Android* |
+| Wi-Fi only, pause on mobile data | Done | *Android*: **Only on Wi-Fi** in Settings. Downloads wait on mobile data and on metered Wi-Fi, and carry on when Wi-Fi is back |
 | Large files | Done | |
 | Keep downloading in the background | Done | The tray on desktop; a foreground service on Android, which Android 15 and later allow six hours a day |
 | Progress and completion notifications | Done | Progress in a silent Android notification and in the tray (on hover on Windows, atop the menu on Linux). A notification when a download finishes or fails, with **Open** and **Show in folder** on desktop; on Android, tapping it opens the file |
 | After-download actions (move file, turn off Wi-Fi, exit) | Not started | |
-| Choose the download folder | Partial | Any folder on Windows and Linux. Android keeps **Download/Shinsoku** |
-| Name and folder per download before it starts | Partial | Any name in the Add dialog, and any folder on Windows and Linux. Android keeps **Download/Shinsoku** |
+| Choose the download folder | Done | Any folder on Windows and Linux. On Android, any folder the system picker offers, memory cards too; one Shinsoku can't write to directly gets each finished file moved in |
+| Name and folder per download before it starts | Done | Any name and any folder in the Add dialog, and the hidden folder on Android |
 | When a name is taken: rename, overwrite or skip | Done | Set in Settings; the Add dialog says when the name is taken and offers to keep both or replace |
 | Downloads that need a login (basic auth) | Partial | Through a custom `Authorization` header |
 | Custom User-Agent | Partial | Through a custom header |
 | Checksums: MD5, SHA-1, SHA-256, compare with clipboard | Partial | MD5 and SHA-256, verified against a digest given at add time |
 | Start all, pause all, stop all | Done | **Pause all** and **Resume all** above the Downloading list |
-| Hidden download folder | Not started | *Android* |
+| Hidden download folder | Done | *Android*: in Settings, or for one download in the Add dialog. Files stay out of the gallery and other apps; one can be moved out from Completed |
 | Sort files into folders by type | Done | |
 | Search, sort and filter the list | Done | Search by name, site or link; sort either list; show one kind of finished file from the Library (a filter button on a phone) |
 
@@ -65,7 +65,7 @@ beyond that.
 | MPEG-DASH | Not started | |
 | Convert `.ts` to `.mp4` when done | Not started | |
 | Join separate audio and video streams | Not started | |
-| Spot videos on a page | Partial | The extension spots HLS on desktop. *Android* needs the built-in browser |
+| Spot videos on a page | Done | The extension spots HLS on desktop. On Android the built-in browser lists the video, audio and HLS streams a page plays |
 | Built-in player: play while downloading, picture-in-picture | Not started | |
 
 ## Torrents
@@ -78,16 +78,17 @@ beyond that.
 
 ## Built-in browser
 
-On Android, a built-in browser is how people find and catch downloads.
+On Android, a built-in browser is how people find and catch downloads. It is the
+**Browser** tab there; desktop has the extension instead (see Open questions).
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Tabs, history, bookmarks | Not started | |
-| Ad, tracker and pop-up blocking with filter lists | Not started | |
-| Incognito mode, clearing history, cache and cookies | Not started | |
-| Userscripts, page translation, hiding page elements | Not started | |
-| Custom DNS (DNS over HTTPS or TLS) | Not started | |
-| Password manager with autofill | Not started | |
+| Tabs, history, bookmarks | Done | *Android* |
+| Ad, tracker and pop-up blocking with filter lists | Done | *Android*: EasyList, EasyPrivacy and others or any list by address, your own rules, and sites left alone. No scriptlets or `$redirect` rules |
+| Incognito mode, clearing history, cache and cookies | Done | *Android*. Private tabs keep their cookies apart on a recent WebView |
+| Userscripts, page translation, hiding page elements | Done | *Android*. Translation goes through Google Translate |
+| Custom DNS (DNS over HTTPS or TLS) | Partial | *Android*: pages and their files; forms a page sends still use the system's DNS |
+| Password manager with autofill | Done | *Android*: saved encrypted, filled on tap |
 
 ## The app
 

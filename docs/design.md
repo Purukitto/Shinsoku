@@ -95,7 +95,16 @@ starting again under it); with one state in view there is none.
 **Phone.** A header with the logo and search; the page header; chips for the states
 there are; rows between hairlines; tabs along the bottom with a pill behind the
 current icon; one add button. A download opens as a page of its own, using the same
-single column as the desktop pane.
+single column as the desktop pane. Menus on a phone are sheets from the bottom
+(`showActionSheet`), one line an action.
+
+**The browser (Android).** Its tab trades the header for an address bar (the search
+pill's shape), a 2 px accent line while a page loads, the page, and a bar of tools
+along the bottom: back, forward, the page's video (in the accent when there is some to
+take), the tabs with their count, and the menu. What the page asks about (save a
+password, a pop-up blocked, hiding an element, a new link awaited) takes one panel
+over the page's bottom edge, one thing at a time, its main button the primary one.
+Its settings are pages of their own built from the same cards and rows as Settings.
 
 ## Building blocks
 
@@ -112,6 +121,9 @@ single column as the desktop pane.
 | `showSMenu` | A menu under the control that opened it |
 | `SSearchInput`, `SSegmented`, `SToggle`, `VoltSlider` | Inputs |
 | `KeyCaps` | Keys in small outlined caps, after an action or a hint |
+| `SettingsCard`, `SettingsRow` | A group of settings and one setting in it |
+| `showActionSheet` | A phone's menu, as a sheet from the bottom |
+| `SaveFolderRow` | Where a download goes, with Change and Use default |
 | `SectionHead`, `linesOf` | A header over each state's rows, when sorted by status |
 | `showActionPanel` | Ctrl K: one download's actions, narrowed as you type |
 | `VoltBar`, `ExtChip`, `ShinsokuLogo` | Progress, a file's kind, the mark |
