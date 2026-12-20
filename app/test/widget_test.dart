@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shinsoku/src/services/storage_service.dart';
 import 'package:shinsoku/src/models/download_item.dart';
 import 'package:shinsoku/src/models/list_query.dart';
 import 'package:shinsoku/src/platform.dart';
@@ -102,7 +103,7 @@ class _FakeDownloads extends DownloadsNotifier {
     required int connections,
     List<(String, String)> headers = const [],
     bool scheduled = false,
-    String? folder,
+    PickedFolder? folder,
   }) async => addedMany.add(urls);
 }
 
@@ -163,6 +164,9 @@ class _FolderSettings extends _FakeSettings {
     picked.add(path);
     state = state.copyWith(downloadDir: path);
   }
+
+  @override
+  void setDownloadFolder(PickedFolder? folder) => setDownloadDir(folder?.path ?? '');
 }
 
 /// Startup entry in memory; records what Settings asked for.
@@ -493,7 +497,7 @@ void main() {
           quickAddKeyProvider.overrideWith(_TakenKey.new),
           captureProvider.overrideWith(() => _FakeCapture(running: false)),
           autostartServiceProvider.overrideWithValue(_FakeAutostart()),
-          downloadDirProvider.overrideWith((ref) async => '/downloads'),
+          saveTargetProvider.overrideWith((ref) async => PickedFolder(path: '/downloads')),
         ],
         child: const MaterialApp(
           home: Scaffold(body: SingleChildScrollView(child: SettingsScreen())),
@@ -621,7 +625,7 @@ void main() {
             settingsProvider.overrideWith(() => settings),
             captureProvider.overrideWith(() => _FakeCapture(running: false)),
             autostartServiceProvider.overrideWithValue(_FakeAutostart()),
-            downloadDirProvider.overrideWith((ref) async => using ?? picked),
+            saveTargetProvider.overrideWith((ref) async => PickedFolder(path: using ?? picked)),
           ],
           child: const MaterialApp(
             home: Scaffold(body: SingleChildScrollView(child: SettingsScreen())),
@@ -702,7 +706,7 @@ void main() {
           settingsProvider.overrideWith(_FakeSettings.new),
           captureProvider.overrideWith(() => _FakeCapture(running: false)),
           autostartServiceProvider.overrideWithValue(_FakeAutostart()),
-          downloadDirProvider.overrideWith((ref) async => '/downloads'),
+          saveTargetProvider.overrideWith((ref) async => PickedFolder(path: '/downloads')),
           liveDownloadProvider.overrideWith((ref, id) => Stream.value(_running)),
         ],
         child: const MaterialApp(home: MobileShell()),
@@ -1007,9 +1011,9 @@ void main() {
         ProviderScope(
           overrides: [
             settingsProvider.overrideWith(() => _FakeSettings()),
-            downloadDirProvider.overrideWith((ref) async => '/dl'),
+            saveTargetProvider.overrideWith((ref) async => PickedFolder(path: '/dl')),
             probeProvider.overrideWithValue(
-              (url) async => rd.ProbeResult(
+              (url, _) async => rd.ProbeResult(
                 filename: 'a.zip',
                 totalBytes: BigInt.from(2048),
                 resumable: true,
@@ -1535,13 +1539,13 @@ void main() {
             capturePairAskProvider.overrideWith((ref) => Stream.value(null)),
             updateProvider.overrideWith(() => _FakeUpdate(const UpdateState())),
             appVersionProvider.overrideWith((ref) async => '0.0.0'),
-            downloadDirProvider.overrideWith((ref) async => '/downloads'),
+            saveTargetProvider.overrideWith((ref) async => PickedFolder(path: '/downloads')),
             diskSpaceProvider.overrideWith((ref) => Stream.value(null)),
             liveDownloadProvider.overrideWith(
               (ref, id) => Stream.value(ref.watch(downloadItemProvider(id))),
             ),
             probeProvider.overrideWithValue(
-              (url) async => rd.ProbeResult(
+              (url, _) async => rd.ProbeResult(
                 filename: 'a.zip',
                 totalBytes: BigInt.from(2048),
                 resumable: true,
@@ -1715,7 +1719,7 @@ void main() {
             settingsProvider.overrideWith(
               () => _FakeSettings(const AppSettings(maxConnections: 6)),
             ),
-            downloadDirProvider.overrideWith((ref) async => '/dl'),
+            saveTargetProvider.overrideWith((ref) async => PickedFolder(path: '/dl')),
           ],
           child: MaterialApp(
             home: Builder(
@@ -1930,7 +1934,7 @@ Future<void> _pumpCaptureSettings(
         ),
         browsersProvider.overrideWithValue(browsers),
         autostartServiceProvider.overrideWithValue(_FakeAutostart()),
-        downloadDirProvider.overrideWith((ref) async => '/downloads'),
+        saveTargetProvider.overrideWith((ref) async => PickedFolder(path: '/downloads')),
       ],
       child: const MaterialApp(
         home: Scaffold(body: SingleChildScrollView(child: SettingsScreen())),
@@ -1948,7 +1952,7 @@ Widget _phoneShell(_FakeDownloads downloads, {AppSettings settings = const AppSe
         settingsProvider.overrideWith(() => _FakeSettings(settings)),
         captureProvider.overrideWith(() => _FakeCapture(running: false)),
         autostartServiceProvider.overrideWithValue(_FakeAutostart()),
-        downloadDirProvider.overrideWith((ref) async => '/downloads'),
+        saveTargetProvider.overrideWith((ref) async => PickedFolder(path: '/downloads')),
         updateProvider.overrideWith(() => _FakeUpdate(const UpdateState())),
       ],
       child: const MaterialApp(home: MobileShell()),

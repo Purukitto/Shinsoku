@@ -3,12 +3,18 @@ import 'dart:io';
 import 'package:dbus/dbus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// Opens a finished download, or shows it in the file manager, on desktop.
+import 'storage_service.dart';
+
+/// Opens a finished download, or shows it in the file manager on desktop.
 abstract final class FileActions {
-  /// In the app the system picks for its type.
-  static Future<void> open(String path) async {
-    if (path.isEmpty || !await File(path).exists()) return;
-    await launchUrl(Uri.file(path));
+  /// In the app the system picks for its type. On Android [path] may be the
+  /// content link of a file moved into a picked folder; [name] gives its type.
+  /// False when the file is gone or nothing opens it.
+  static Future<bool> open(String path, {String? name}) async {
+    if (path.isEmpty) return false;
+    if (Platform.isAndroid) return AndroidStorage.open(path, name ?? path.split('/').last);
+    if (!await File(path).exists()) return false;
+    return launchUrl(Uri.file(path));
   }
 
   /// Selected in its folder, or the folder alone once the file has gone. Takes

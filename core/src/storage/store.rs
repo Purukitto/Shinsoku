@@ -91,6 +91,7 @@ mod tests {
             folder_chosen: false,
             on_conflict: None,
             skipped: false,
+            move_to: None,
         }
     }
 

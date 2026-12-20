@@ -153,40 +153,44 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
       itemCount: data.length,
       itemBuilder: (_, i) {
         final d = data[i];
-        return Container(
-          height: 66,
-          padding: const EdgeInsets.only(left: 16, right: 6),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: c.line)),
-          ),
-          child: Row(
-            children: [
-              ExtChip(name: d.name, type: d.fileType, size: 36),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      d.name,
-                      style: c.text.uiMd(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${d.host} · ${d.skipped ? 'Already there' : fmtBytes(d.totalBytes)} · '
-                      '${timeAgo(d.completedAt)}',
-                      style: c.text.uiSm(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
+        // tapping a finished file opens it
+        return InkWell(
+          onTap: d.skipped ? null : () => _act(_Action.open, d),
+          child: Container(
+            height: 66,
+            padding: const EdgeInsets.only(left: 16, right: 6),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: c.line)),
+            ),
+            child: Row(
+              children: [
+                ExtChip(name: d.name, type: d.fileType, size: 36),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        d.name,
+                        style: c.text.uiMd(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${d.host} · ${d.skipped ? 'Already there' : fmtBytes(d.totalBytes)} · '
+                        '${timeAgo(d.completedAt)}',
+                        style: c.text.uiSm(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              _MoreButton(size: 44, onSelected: (a) => _act(a, d)),
-            ],
+                _MoreButton(size: 44, d: d, onSelected: (a) => _act(a, d)),
+              ],
+            ),
           ),
         );
       },
@@ -222,7 +226,7 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   ExtChip(name: d.name, type: d.fileType, size: 40),
-                  _MoreButton(size: 30, onSelected: (a) => _act(a, d)),
+                  _MoreButton(size: 30, d: d, onSelected: (a) => _act(a, d)),
                 ],
               ),
               const Spacer(),
@@ -244,10 +248,25 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
     );
   }
 
+  void _say(String text) =>
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text)));
+
+  /// Out of the hidden folder into the default download folder, where the
+  /// gallery and other apps see it.
+  Future<void> _unhide(CompletedDownload d) async {
+    final dir = await ref.read(defaultDownloadDirProvider.future);
+    final ok = await ref.read(downloadsProvider.notifier).moveOut(d.id, dir);
+    if (mounted) _say(ok ? 'Moved to $dir' : 'Can’t move it: the file is gone');
+  }
+
   void _act(_Action a, CompletedDownload d) {
     switch (a) {
       case _Action.open:
-        FileActions.open(d.path);
+        FileActions.open(d.path, name: d.name).then((ok) {
+          if (!ok && mounted) _say('Can’t open it: the file is gone, or no app opens it');
+        });
+      case _Action.unhide:
+        _unhide(d);
       case _Action.showInFolder:
         FileActions.showInFolder(d.path);
       case _Action.copyLink:
@@ -451,7 +470,7 @@ class _DoneRowState extends State<_DoneRow> {
                     tooltip: 'Show in folder',
                     onPressed: () => widget.onAct(_Action.showInFolder),
                   ),
-                  _MoreButton(size: 28, onSelected: widget.onAct),
+                  _MoreButton(size: 28, d: d, onSelected: widget.onAct),
                 ],
               ),
             ),
@@ -466,32 +485,40 @@ class _DoneRowState extends State<_DoneRow> {
       h.length > 12 ? '${h.substring(0, 4)}…${h.substring(h.length - 4)}' : h;
 }
 
-enum _Action { open, showInFolder, copyLink, downloadAgain, remove }
+enum _Action { open, unhide, showInFolder, copyLink, downloadAgain, remove }
 
 /// The ⋯ on a finished download.
-class _MoreButton extends StatelessWidget {
-  const _MoreButton({required this.size, required this.onSelected});
+class _MoreButton extends ConsumerWidget {
+  const _MoreButton({required this.size, required this.onSelected, required this.d});
 
   final double size;
   final ValueChanged<_Action> onSelected;
+  final CompletedDownload d;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return SIconBtn(
       icon: Icons.more_horiz_rounded,
       size: size,
       tooltip: 'More',
-      onPressed: () => _show(context),
+      onPressed: () => _show(context, ref),
     );
   }
 
-  Future<void> _show(BuildContext context) async {
+  Future<void> _show(BuildContext context, WidgetRef ref) async {
+    final hidden = ref.read(hiddenDirProvider).value;
     final picked = await showSMenu<_Action>(context, [
       // the file itself, where the system can open it
-      if (isDesktop) ...[
+      if (!d.skipped || isDesktop)
         const SMenuItem(_Action.open, 'Open', icon: Icons.open_in_new_rounded),
+      if (isDesktop)
         const SMenuItem(_Action.showInFolder, 'Show in folder', icon: Icons.folder_open_rounded),
-      ],
+      if (hidden != null && d.path.startsWith('$hidden/'))
+        const SMenuItem(
+          _Action.unhide,
+          'Move out of the hidden folder',
+          icon: Icons.visibility_rounded,
+        ),
       const SMenuItem(_Action.copyLink, 'Copy link', icon: Icons.link_rounded),
       const SMenuItem(_Action.downloadAgain, 'Download again', icon: Icons.download_rounded),
       null,

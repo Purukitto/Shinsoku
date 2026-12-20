@@ -11,6 +11,42 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-19
+
+### Added
+
+- **A built-in browser on Android.** The new **Browser** tab finds and catches
+  downloads the way a phone needs to: a download a page starts opens the Add dialog
+  with the page's cookie, address and browser name, and a long press downloads a link
+  or an image. It has tabs, private tabs, bookmarks and history; ad, tracker and pop-up
+  blocking with filter lists (EasyList, EasyPrivacy, Peter Lowe's list, Fanboy's
+  annoyances or any list by address), rules of your own and sites left alone; hiding
+  any element by tapping it; userscripts; translating a page; find on page and desktop
+  site; secure DNS over HTTPS or TLS; and saved passwords, encrypted on the phone and
+  filled when you tap **Fill**.
+- **Download video from a page (Android).** The browser counts the video, audio and
+  HLS streams a page plays; tap the film button to download one.
+- **Get a new link from the browser (Android).** **Get a new link** opens the page a
+  download came from in the browser, and starting the download again there carries the
+  stopped one on. A file whose link expired is also carried on when you start it again
+  on its page.
+- **Any download folder on Android.** **Change** in Settings and in the Add dialogs opens
+  Android's folder picker, memory cards included. A folder Shinsoku may write to directly
+  is used as is; any other gets each file saved in Shinsoku's own storage and moved in
+  when it finishes.
+- **Hidden folder (Android).** New downloads, or one, can go to Shinsoku's own storage,
+  out of the gallery and other apps. **Move out of the hidden folder** in Completed
+  brings one back.
+- **Only on Wi-Fi (Android).** Downloads wait on mobile data and on Wi-Fi marked as
+  metered, reading "Waiting for Wi-Fi", and carry on when Wi-Fi is back.
+- Finished files open from Completed and from a download's page on Android; before,
+  only the notification opened them.
+
+### Fixed
+
+- The Add dialog now reads a link's name and size with the request headers given for
+  it, so a link that needs a cookie or a login no longer reads as broken.
+
 ## [0.8.0] - 2026-12-18
 
 ### Added
@@ -339,7 +375,8 @@ changes ship here.
 - Request headers attached to a download, including forwarded cookies, are stored in
   plain text in the app's data folder.
 
-[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/Purukitto/Shinsoku/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Purukitto/Shinsoku/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Purukitto/Shinsoku/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Purukitto/Shinsoku/compare/v0.5.0...v0.6.0

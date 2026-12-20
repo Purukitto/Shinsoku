@@ -5,6 +5,7 @@
 
 import 'engine/download.dart';
 import 'frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// Create the engine. `db_path` is the JSON store for the download list/history;
@@ -57,7 +58,8 @@ String addStream({
 
 /// Queue many links in one step, in the order given (the first starts first),
 /// and return their ids. `.m3u8` links are queued as streams; links that
-/// aren't http(s) are left out. `folder` replaces `dest_dir` for all of them.
+/// aren't http(s) are left out. `folder` replaces `dest_dir` for all of them;
+/// `move_to` is where the app moves each finished file (see [`SaveAs`]).
 List<String> addDownloads({
   required ShinsokuEngine engine,
   required List<String> urls,
@@ -66,6 +68,7 @@ List<String> addDownloads({
   required List<(String, String)> headers,
   required bool scheduled,
   String? folder,
+  String? moveTo,
 }) => RustLib.instance.api.crateApiAddDownloads(
   engine: engine,
   urls: urls,
@@ -74,6 +77,7 @@ List<String> addDownloads({
   headers: headers,
   scheduled: scheduled,
   folder: folder,
+  moveTo: moveTo,
 );
 
 /// Where a new download named `filename` would be saved from `dest_dir`, and
@@ -129,6 +133,46 @@ Future<void> refreshDownload({
   required String url,
 }) => RustLib.instance.api.crateApiRefreshDownload(engine: engine, id: id, url: url);
 
+/// A link the app's own browser caught (`stream` for an HLS playlist): to the
+/// download waiting for a new link (see [`await_link`]), else to one stopped
+/// on an expired link for the same file. Returns that download's id, or `None`
+/// when neither takes it and the app offers it as a new download. Fails with
+/// the reason the waiting download refused it.
+Future<String?> takeBrowserLink({
+  required ShinsokuEngine engine,
+  required String url,
+  String? filename,
+  required List<(String, String)> headers,
+  required bool stream,
+}) => RustLib.instance.api.crateApiTakeBrowserLink(
+  engine: engine,
+  url: url,
+  filename: filename,
+  headers: headers,
+  stream: stream,
+);
+
+/// Record where the app moved a finished download (see [`SaveAs`]): its new
+/// path or content link, the folder shown for it, and its name there.
+bool relocateDownload({
+  required ShinsokuEngine engine,
+  required String id,
+  required String destPath,
+  required String destDir,
+  required String filename,
+}) => RustLib.instance.api.crateApiRelocateDownload(
+  engine: engine,
+  id: id,
+  destPath: destPath,
+  destDir: destDir,
+  filename: filename,
+);
+
+/// Hold every download while `on` (running ones wait, nothing starts), as on
+/// a phone set to download only on Wi-Fi while it is on mobile data.
+void setNetworkHold({required ShinsokuEngine engine, required bool on_}) =>
+    RustLib.instance.api.crateApiSetNetworkHold(engine: engine, on_: on_);
+
 /// While set, the next link the browser extension captures goes to download
 /// `id` (with the browser's fresh cookies) instead of a new download. `None`
 /// stops waiting.
@@ -160,9 +204,10 @@ Future<DiskSpace?> diskSpace({required String path}) =>
 
 /// HEAD-probe a URL for the Add dialog. One-shot client (runs on the bridge
 /// runtime, not the engine's pool). An `.m3u8` URL is reported as an HLS stream
-/// without a HEAD, so the dialog routes Add → [`add_stream`].
-Future<ProbeResult> probeUrl({required String url}) =>
-    RustLib.instance.api.crateApiProbeUrl(url: url);
+/// without a HEAD, so the dialog routes Add → [`add_stream`]. `headers` are the
+/// ones the download will send (a cookie or login), so the probe sees what it sees.
+Future<ProbeResult> probeUrl({required String url, required List<(String, String)> headers}) =>
+    RustLib.instance.api.crateApiProbeUrl(url: url, headers: headers);
 
 void setMaxConnections({required ShinsokuEngine engine, required int n}) =>
     RustLib.instance.api.crateApiSetMaxConnections(engine: engine, n: n);

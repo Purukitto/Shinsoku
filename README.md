@@ -163,8 +163,9 @@ are offline or rate-limited, the sidebar just shows the current version.
 
 **Add** — or copy a link while **Clipboard monitor** is on and accept the banner, or
 on Android share a link to Shinsoku from any app — probes the URL for its name and
-size, then queues it. The name it shows can be changed, and on Windows and Linux
-**Change** picks another folder for that download. When a file with the name is
+size, then queues it. The name it shows can be changed, and **Change** picks another
+folder for that download (on Android, through Android's folder picker, or the hidden
+folder). When a file with the name is
 already there, the dialog asks whether to keep both or replace it. **Advanced** in the
 Add dialog takes extra request headers and an expected checksum.
 
@@ -226,6 +227,9 @@ How the app looks, and the rules a new screen follows, are in
 | Quick add key | Windows: Alt+Shift+D in any app brings up Add with the link you copied, or Several links for more than one. On by default. |
 | Browser integration | Starts the capture server the extension talks to. Off until you turn it on. |
 | Start with Windows | Opens Shinsoku in the tray when you sign in, so scheduled downloads run on their own. Off until you turn it on. |
+| Download folder | Where new downloads go. Any folder on Windows and Linux. On Android, any folder Android's picker offers, a memory card's included: one Shinsoku may write to directly is used as is, any other gets each file saved in Shinsoku's own storage first and moved in when it finishes. |
+| Hidden folder | Android: new downloads go to Shinsoku's own storage, which the gallery and other apps can't see. A finished one can be moved out of it from Completed. |
+| Only on Wi-Fi | Android: downloads wait on mobile data, and on Wi-Fi marked as metered, and carry on when Wi-Fi is back. |
 | Notifications | Says when a download finishes or fails. A finished file's notification has **Open** and **Show in folder**; downloads that end together share one. |
 
 Every finished file is hashed — SHA-256, or MD5 if that is what you gave as the
@@ -246,7 +250,9 @@ far, and offers **Get a new link**: it opens the page the download came from, an
 starting the download again there carries it on. With the extension paired that is the
 whole job, even without Shinsoku's window open: a file caught from the browser with the
 same name and size as a download whose link expired goes to that download instead of
-becoming a new one. Without the extension, paste the new link into the dialog.
+becoming a new one. On Android the page opens in Shinsoku's own browser, which hands
+the next download started there to the stopped one. Without either, paste the new link
+into the dialog.
 **Refresh link** does the same for any stopped download. A link to a different file — another size, or for a stream another
 number of segments — is refused, and the download keeps its old one.
 
@@ -269,6 +275,29 @@ signed copy; Chromium-based ones need **Developer mode** and the extension's fol
 dragged onto the page. Already have the extension? Click **Connect to Shinsoku** in its
 options. Full instructions are in [extension/README.md](extension/README.md).
 
+### Built-in browser (Android)
+
+The **Browser** tab is a web browser built on Android's WebView, there because on a
+phone the browser is where downloads are found. A download a page starts opens the Add
+dialog with the page's cookie, address and browser name, so links behind a login work.
+Video, audio and HLS streams a page plays are counted on the film button; tap it to
+download one. A long press on a link or image downloads it.
+
+- Tabs, private tabs, bookmarks and history. Private tabs keep nothing in history, and
+  their cookies and site data go when the last one closes (on a WebView too old for
+  that, they share cookies with other tabs, and the new private tab says so).
+- Ad, tracker and pop-up blocking with filter lists (EasyList, EasyPrivacy, Peter
+  Lowe's list, and optionally Fanboy's annoyances, or any list by address), rules of
+  your own, and sites left alone. **Hide an element** in the menu hides one by tapping
+  it.
+- Userscripts, from an address or written in the app, with the common `GM_` calls.
+- **Translate page** opens the page through Google Translate, in the phone's language.
+- **Secure DNS** looks sites up over HTTPS or TLS with Cloudflare, Google, Quad9,
+  AdGuard or a server of your own.
+- Saved passwords, offered for saving when you sign in and filled when you tap
+  **Fill**; showing one asks for the screen lock.
+- Find on page, desktop site, and clearing history, cookies, site data and the cache.
+
 ### HLS streams
 
 Paste an `.m3u8` link into Add, or send one from the extension. Shinsoku picks the
@@ -279,13 +308,19 @@ refused rather than recorded forever.
 
 ## Privacy
 
-Shinsoku has no telemetry, no analytics and no account. It makes two kinds of network
-request: the downloads you ask for, and updates — a `GET` to `api.github.com` soon
+Shinsoku has no telemetry, no analytics and no account. Outside the Android browser it
+makes two kinds of network request: the downloads you ask for, and updates — a `GET` to `api.github.com` soon
 after starting and every six hours, carrying nothing but the User-Agent
 `Shinsoku-UpdateCheck`, and when there is a newer release, its files from GitHub.
 Fonts are bundled.
 
-Five things are worth stating plainly:
+The Android browser also loads the pages you open, of course, and fetches the filter
+lists that are turned on (from their own sites, every four days, only while blocking is
+on). **Translate page** sends the page's address to Google Translate, and **Secure
+DNS**, when on, sends the names of the sites you visit to the server you picked instead
+of your network's.
+
+Six things are worth stating plainly:
 
 - **What is stored.** `%APPDATA%\io.shinsoku\shinsoku\downloads.json` holds the download
   list and up to 500 finished items: URLs, file paths and **any request headers attached
@@ -306,6 +341,11 @@ Five things are worth stating plainly:
 - **Starting with Windows.** Off until you turn it on. It writes one value, `Shinsoku`,
   under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; turning it off removes
   it, and so does Task Manager's **Startup apps**.
+- **The Android browser's data.** History, bookmarks, userscripts and settings are kept
+  in `browser.json` and `history.json` in Shinsoku's own storage. Saved passwords are
+  in `passwords.bin`, encrypted with a key Android's keystore holds and never gives
+  out; pages never read them, and Shinsoku fills one only when you tap **Fill**, and
+  only on the site it was saved for.
 - **Notifications.** Windows shows notifications only from an app it knows, so the
   first one registers Shinsoku's name, icon and click handler under
   `HKCU\Software\Classes\AppUserModelId\xyz.purukitto.shinsoku`. Windows then lists
@@ -454,6 +494,10 @@ The goal for 1.0 is a complete download manager on Android and on desktop;
 - FTP and BitTorrent. **Cap upload / seeding** in Settings is saved but has no effect
   until there is something to seed.
 - Live HLS, DASH, `SAMPLE-AES`, and remuxing `.ts` into `.mp4`.
+- A built-in browser on desktop: the extension catches downloads in the browser you
+  already use. On Android, **Secure DNS** covers the pages and files the browser loads,
+  but forms a page sends go through Android's own DNS, as WebView hands over no request
+  bodies.
 - `blob:` and `data:` downloads cannot be captured — the bytes only exist inside the
   page — so the extension lets the browser save those itself.
 

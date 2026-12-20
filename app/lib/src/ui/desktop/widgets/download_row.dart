@@ -131,12 +131,14 @@ class _DownloadRowState extends ConsumerState<DownloadRow> {
         ? 'Link expired — get a new one to carry on'
         : failed
         ? it.error ?? 'Failed'
+        : it.waitingForWifi
+        ? 'waiting for Wi-Fi'
         : it.waitingForOffPeak
         ? 'waiting for off-peak hours'
         : null;
     final noteColor = failed
         ? (it.linkExpired ? c.amber : c.danger)
-        : it.waitingForOffPeak
+        : it.waitingForOffPeak || it.waitingForWifi
         ? c.amber
         : c.low;
 

@@ -2,7 +2,7 @@ name: shinsoku
 description: "Shinsoku — cross-platform download manager"
 publish_to: 'none'
 
-version: 0.8.0+10
+version: 0.9.0+11
 
 environment:
   sdk: ^3.12.1

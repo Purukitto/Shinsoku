@@ -4,11 +4,14 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api.dart';
+
 import 'dart:async';
 import 'dart:convert';
+
 import 'engine/download.dart';
 import 'frb_generated.dart';
 import 'frb_generated.io.dart' if (dart.library.js_interop) 'frb_generated.web.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// Main entrypoint of the Rust API
@@ -56,7 +59,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.9.0';
 
   @override
-  int get rustContentHash => 84565;
+  int get rustContentHash => -1868511779;
 
   static const kDefaultExternalLibraryLoaderConfig = ExternalLibraryLoaderConfig(
     stem: 'shinsoku_core',
@@ -85,6 +88,7 @@ abstract class RustLibApi extends BaseApi {
     required List<(String, String)> headers,
     required bool scheduled,
     String? folder,
+    String? moveTo,
   });
 
   String crateApiAddStream({
@@ -149,12 +153,23 @@ abstract class RustLibApi extends BaseApi {
     required bool folderChosen,
   });
 
-  Future<ProbeResult> crateApiProbeUrl({required String url});
+  Future<ProbeResult> crateApiProbeUrl({
+    required String url,
+    required List<(String, String)> headers,
+  });
 
   Future<void> crateApiRefreshDownload({
     required ShinsokuEngine engine,
     required String id,
     required String url,
+  });
+
+  bool crateApiRelocateDownload({
+    required ShinsokuEngine engine,
+    required String id,
+    required String destPath,
+    required String destDir,
+    required String filename,
   });
 
   void crateApiRemoveDownload({required ShinsokuEngine engine, required String id});
@@ -174,6 +189,8 @@ abstract class RustLibApi extends BaseApi {
   void crateApiSetMaxSimultaneous({required ShinsokuEngine engine, required int n});
 
   void crateApiSetNameConflict({required ShinsokuEngine engine, required NameConflict rule});
+
+  void crateApiSetNetworkHold({required ShinsokuEngine engine, required bool on_});
 
   void crateApiSetOffPeak({
     required ShinsokuEngine engine,
@@ -202,6 +219,14 @@ abstract class RustLibApi extends BaseApi {
   void crateApiStopCaptureServer({required ShinsokuEngine engine});
 
   Stream<DownloadProgress> crateApiSubscribeProgress({required ShinsokuEngine engine});
+
+  Future<String?> crateApiTakeBrowserLink({
+    required ShinsokuEngine engine,
+    required String url,
+    String? filename,
+    required List<(String, String)> headers,
+    required bool stream,
+  });
 
   bool crateApiUpdateSigningKnown();
 
@@ -288,6 +313,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required List<(String, String)> headers,
     required bool scheduled,
     String? folder,
+    String? moveTo,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -303,11 +329,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_record_string_string(headers, serializer);
           sse_encode_bool(scheduled, serializer);
           sse_encode_opt_String(folder, serializer);
+          sse_encode_opt_String(moveTo, serializer);
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 2)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_list_String, decodeErrorData: null),
         constMeta: kCrateApiAddDownloadsConstMeta,
-        argValues: [engine, urls, destDir, connections, headers, scheduled, folder],
+        argValues: [engine, urls, destDir, connections, headers, scheduled, folder, moveTo],
         apiImpl: this,
       ),
     );
@@ -315,7 +342,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiAddDownloadsConstMeta => const TaskConstMeta(
     debugName: "add_downloads",
-    argNames: ["engine", "urls", "destDir", "connections", "headers", "scheduled", "folder"],
+    argNames: [
+      "engine",
+      "urls",
+      "destDir",
+      "connections",
+      "headers",
+      "scheduled",
+      "folder",
+      "moveTo",
+    ],
   );
 
   @override
@@ -847,12 +883,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  Future<ProbeResult> crateApiProbeUrl({required String url}) {
+  Future<ProbeResult> crateApiProbeUrl({
+    required String url,
+    required List<(String, String)> headers,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(url, serializer);
+          sse_encode_list_record_string_string(headers, serializer);
           pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23, port: port_);
         },
         codec: SseCodec(
@@ -860,14 +900,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiProbeUrlConstMeta,
-        argValues: [url],
+        argValues: [url, headers],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiProbeUrlConstMeta =>
-      const TaskConstMeta(debugName: "probe_url", argNames: ["url"]);
+      const TaskConstMeta(debugName: "probe_url", argNames: ["url", "headers"]);
 
   @override
   Future<void> crateApiRefreshDownload({
@@ -902,6 +942,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "refresh_download", argNames: ["engine", "id", "url"]);
 
   @override
+  bool crateApiRelocateDownload({
+    required ShinsokuEngine engine,
+    required String id,
+    required String destPath,
+    required String destDir,
+    required String filename,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShinsokuEngine(
+            engine,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          sse_encode_String(destPath, serializer);
+          sse_encode_String(destDir, serializer);
+          sse_encode_String(filename, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_bool, decodeErrorData: null),
+        constMeta: kCrateApiRelocateDownloadConstMeta,
+        argValues: [engine, id, destPath, destDir, filename],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRelocateDownloadConstMeta => const TaskConstMeta(
+    debugName: "relocate_download",
+    argNames: ["engine", "id", "destPath", "destDir", "filename"],
+  );
+
+  @override
   void crateApiRemoveDownload({required ShinsokuEngine engine, required String id}) {
     return handler.executeSync(
       SyncTask(
@@ -912,7 +987,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_String(id, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiRemoveDownloadConstMeta,
@@ -935,7 +1010,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             engine,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiResumeAllConstMeta,
@@ -959,7 +1034,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_String(id, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiResumeDownloadConstMeta,
@@ -983,7 +1058,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_String(destDir, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiSetCaptureDirConstMeta,
@@ -1007,7 +1082,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_list_String(keys, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 30)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiSetCaptureKeysConstMeta,
@@ -1031,7 +1106,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_bool(on_, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 30)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiSetCategorizeConstMeta,
@@ -1055,7 +1130,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_u_8(n, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiSetMaxConnectionsConstMeta,
@@ -1079,7 +1154,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_u_8(n, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 33)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiSetMaxSimultaneousConstMeta,
@@ -1103,7 +1178,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_name_conflict(rule, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 33)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiSetNameConflictConstMeta,
@@ -1115,6 +1190,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiSetNameConflictConstMeta =>
       const TaskConstMeta(debugName: "set_name_conflict", argNames: ["engine", "rule"]);
+
+  @override
+  void crateApiSetNetworkHold({required ShinsokuEngine engine, required bool on_}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShinsokuEngine(
+            engine,
+            serializer,
+          );
+          sse_encode_bool(on_, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 35)!;
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
+        constMeta: kCrateApiSetNetworkHoldConstMeta,
+        argValues: [engine, on_],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetNetworkHoldConstMeta =>
+      const TaskConstMeta(debugName: "set_network_hold", argNames: ["engine", "on_"]);
 
   @override
   void crateApiSetOffPeak({
@@ -1136,7 +1235,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_16(startMin, serializer);
           sse_encode_u_16(endMin, serializer);
           sse_encode_u_8(days, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiSetOffPeakConstMeta,
@@ -1167,7 +1266,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_String(id, serializer);
           sse_encode_bool(on_, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 35)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 37)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiSetScheduledConstMeta,
@@ -1191,7 +1290,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_u_64(bps, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 38)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiSetSpeedLimitBpsConstMeta,
@@ -1224,7 +1323,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(token, serializer);
           sse_encode_list_String(keys, serializer);
           sse_encode_String(destDir, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 37)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 39)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_u_16, decodeErrorData: null),
         constMeta: kCrateApiStartCaptureServerConstMeta,
@@ -1249,7 +1348,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             engine,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 38)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 40)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiStopCaptureServerConstMeta,
@@ -1275,7 +1374,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
               serializer,
             );
             sse_encode_StreamSink_download_progress_Sse(sink, serializer);
-            pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 39, port: port_);
+            pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 41, port: port_);
           },
           codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
           constMeta: kCrateApiSubscribeProgressConstMeta,
@@ -1291,12 +1390,50 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "subscribe_progress", argNames: ["engine", "sink"]);
 
   @override
+  Future<String?> crateApiTakeBrowserLink({
+    required ShinsokuEngine engine,
+    required String url,
+    String? filename,
+    required List<(String, String)> headers,
+    required bool stream,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShinsokuEngine(
+            engine,
+            serializer,
+          );
+          sse_encode_String(url, serializer);
+          sse_encode_opt_String(filename, serializer);
+          sse_encode_list_record_string_string(headers, serializer);
+          sse_encode_bool(stream, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 42, port: port_);
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiTakeBrowserLinkConstMeta,
+        argValues: [engine, url, filename, headers, stream],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTakeBrowserLinkConstMeta => const TaskConstMeta(
+    debugName: "take_browser_link",
+    argNames: ["engine", "url", "filename", "headers", "stream"],
+  );
+
+  @override
   bool crateApiUpdateSigningKnown() {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 40)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 43)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_bool, decodeErrorData: null),
         constMeta: kCrateApiUpdateSigningKnownConstMeta,
@@ -1480,7 +1617,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   DownloadItem dco_decode_download_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 35) throw Exception('unexpected arr length: expect 35 but see ${arr.length}');
+    if (arr.length != 36) throw Exception('unexpected arr length: expect 36 but see ${arr.length}');
     return DownloadItem(
       id: dco_decode_String(arr[0]),
       url: dco_decode_String(arr[1]),
@@ -1517,6 +1654,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       folderChosen: dco_decode_bool(arr[32]),
       onConflict: dco_decode_opt_box_autoadd_name_conflict(arr[33]),
       skipped: dco_decode_bool(arr[34]),
+      moveTo: dco_decode_opt_String(arr[35]),
     );
   }
 
@@ -1703,11 +1841,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SaveAs dco_decode_save_as(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3) throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4) throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return SaveAs(
       filename: dco_decode_opt_String(arr[0]),
       folder: dco_decode_opt_String(arr[1]),
       onConflict: dco_decode_opt_box_autoadd_name_conflict(arr[2]),
+      moveTo: dco_decode_opt_String(arr[3]),
     );
   }
 
@@ -2006,6 +2145,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_folderChosen = sse_decode_bool(deserializer);
     var var_onConflict = sse_decode_opt_box_autoadd_name_conflict(deserializer);
     var var_skipped = sse_decode_bool(deserializer);
+    var var_moveTo = sse_decode_opt_String(deserializer);
     return DownloadItem(
       id: var_id,
       url: var_url,
@@ -2042,6 +2182,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       folderChosen: var_folderChosen,
       onConflict: var_onConflict,
       skipped: var_skipped,
+      moveTo: var_moveTo,
     );
   }
 
@@ -2321,7 +2462,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_filename = sse_decode_opt_String(deserializer);
     var var_folder = sse_decode_opt_String(deserializer);
     var var_onConflict = sse_decode_opt_box_autoadd_name_conflict(deserializer);
-    return SaveAs(filename: var_filename, folder: var_folder, onConflict: var_onConflict);
+    var var_moveTo = sse_decode_opt_String(deserializer);
+    return SaveAs(
+      filename: var_filename,
+      folder: var_folder,
+      onConflict: var_onConflict,
+      moveTo: var_moveTo,
+    );
   }
 
   @protected
@@ -2612,6 +2759,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.folderChosen, serializer);
     sse_encode_opt_box_autoadd_name_conflict(self.onConflict, serializer);
     sse_encode_bool(self.skipped, serializer);
+    sse_encode_opt_String(self.moveTo, serializer);
   }
 
   @protected
@@ -2843,6 +2991,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.filename, serializer);
     sse_encode_opt_String(self.folder, serializer);
     sse_encode_opt_box_autoadd_name_conflict(self.onConflict, serializer);
+    sse_encode_opt_String(self.moveTo, serializer);
   }
 
   @protected

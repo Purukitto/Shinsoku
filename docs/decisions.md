@@ -336,6 +336,38 @@ scope unless added later.
   `app/lib/src/ui/widgets/` rather than new values. On desktop a selected download
   opens in a pane beside the list instead of a page of its own, so the list stays in
   view; a phone keeps a page, which uses the same single column.
+- **Android download folders** — the engine keeps writing by path. A folder from
+  Android's picker that maps to a path Shinsoku may write (most of Download and
+  Documents) is used directly; any other is saved to in a staging folder in the app's
+  own external storage, on the same volume, and `Storage.kt` moves each finished file
+  in through the picker's grant (a rename when Android allows it, else a copy). The
+  download carries where it goes (`SaveAs.move_to`) and points at the moved file after
+  (`relocate_download`), so nothing in the engine knows about content links. Writing
+  through a file descriptor from the picker was ruled out: every segment worker opens
+  the file, and the descriptor wouldn't survive a restart.
+- **Wi-Fi only** — Android's default network callback says whether the connection is
+  metered; Dart turns "Wi-Fi only and metered" into one engine switch,
+  `set_network_hold`, which sends running downloads back to waiting and starts nothing
+  until it lifts. Metered rather than cellular, so a phone's hotspot counts too.
+- **Built-in browser (Android)** — Android's WebView, one per tab, owned by Kotlin
+  (`browser/`) for the life of the process and drawn inside the Flutter UI as a
+  platform view, so the toolbar, tabs and menus follow docs/design.md. Our own channel
+  rather than `webview_flutter` or a heavier plugin: the browser needs WebView's
+  download listener, request interception, multi-profile and document-start scripts,
+  which the plugins don't all expose. Two dependencies come with it: `androidx.webkit`
+  (private tabs in a profile of their own, scripts from the start of a document, and
+  messages from pages that say which frame sent them) and OkHttp (only for secure DNS).
+  - Blocking runs on WebView's request threads, so the filter engine is Kotlin
+    (`Blocker.kt`), indexed by host and by a word every match must contain. Rules it
+    can't apply in full (scriptlets, `$redirect`, `$csp`, procedural hiding) are left
+    out rather than half applied.
+  - WebView has no DNS setting, so with secure DNS on the browser loads pages and their
+    files itself through OkHttp with a DoH or DoT resolver of its own, and hands
+    WebView the response. Requests with a body still go through WebView.
+  - Passwords sit in one file encrypted with an Android keystore key. Pages talk only
+    through a web message listener, which says which origin and frame sent a message; a
+    saved password reaches a page only when the user taps Fill, on its own site.
+  - Translation opens the page through Google Translate rather than shipping a model.
 
 ## Open
 - **Committing generated bridge files.** They are committed today: CI and release

@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// Where a file would land, for the Add dialog.
@@ -120,6 +121,10 @@ class DownloadItem {
   /// Finished without downloading: a file with its name was already there.
   final bool skipped;
 
+  /// Where the app still has to move the finished file (see
+  /// [`SaveAs::move_to`]); cleared once it has, by `relocate`.
+  final String? moveTo;
+
   const DownloadItem({
     required this.id,
     required this.url,
@@ -156,6 +161,7 @@ class DownloadItem {
     required this.folderChosen,
     this.onConflict,
     required this.skipped,
+    this.moveTo,
   });
 
   @override
@@ -194,7 +200,8 @@ class DownloadItem {
       chosenName.hashCode ^
       folderChosen.hashCode ^
       onConflict.hashCode ^
-      skipped.hashCode;
+      skipped.hashCode ^
+      moveTo.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -235,7 +242,8 @@ class DownloadItem {
           chosenName == other.chosenName &&
           folderChosen == other.folderChosen &&
           onConflict == other.onConflict &&
-          skipped == other.skipped;
+          skipped == other.skipped &&
+          moveTo == other.moveTo;
 }
 
 /// Download source. `Http` is the byte-range multi-segment path; `Hls` fetches an
@@ -345,10 +353,16 @@ class SaveAs {
   /// What to do when the name is taken; `None` follows Settings.
   final NameConflict? onConflict;
 
-  const SaveAs({this.filename, this.folder, this.onConflict});
+  /// Where the app moves the finished file to, when the engine can't write
+  /// there itself (an Android folder reached only through the system's
+  /// picker). The engine keeps it with the download and does nothing else
+  /// with it: the file is saved in `folder` (or the download folder) first.
+  final String? moveTo;
+
+  const SaveAs({this.filename, this.folder, this.onConflict, this.moveTo});
 
   @override
-  int get hashCode => filename.hashCode ^ folder.hashCode ^ onConflict.hashCode;
+  int get hashCode => filename.hashCode ^ folder.hashCode ^ onConflict.hashCode ^ moveTo.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -357,7 +371,8 @@ class SaveAs {
           runtimeType == other.runtimeType &&
           filename == other.filename &&
           folder == other.folder &&
-          onConflict == other.onConflict;
+          onConflict == other.onConflict &&
+          moveTo == other.moveTo;
 }
 
 class SegmentInfo {

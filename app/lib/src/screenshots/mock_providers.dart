@@ -17,6 +17,7 @@ import '../rust/api.dart' as rust;
 import '../rust/engine/download.dart' as rd;
 import '../services/autostart_service.dart';
 import '../services/settings_service.dart';
+import '../services/storage_service.dart';
 import 'mock_data.dart';
 
 class _MockDownloads extends DownloadsNotifier {
@@ -167,7 +168,7 @@ final List<Override> screenshotOverrides = <Override>[
   ),
   captureStatusProvider.overrideWith((ref) => Stream.value(mockCaptureStatus)),
   // a made-up folder, so no capture shows this machine's own
-  downloadDirProvider.overrideWith((ref) async => r'D:\Downloads'),
+  saveTargetProvider.overrideWith((ref) async => PickedFolder(path: r'D:\Downloads')),
   destinationProvider.overrideWithValue(
     ({required dir, required name, mimeType, required folderChosen}) async => rd.Destination(
       folder: folderChosen ? dir : '$dir\\${_categoryOf(name)}',

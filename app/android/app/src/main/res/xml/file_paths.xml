@@ -2,6 +2,8 @@
 <paths>
     <!-- downloads are saved in the shared storage, under Download -->
     <external-path name="storage" path="." />
+    <!-- the hidden download folder, in Shinsoku's own storage (Storage.kt) -->
+    <external-files-path name="hidden" path="Hidden/" />
     <!-- a downloaded update, handed to Android's installer (version_service.dart) -->
     <files-path name="updates" path="updates/" />
 </paths>
