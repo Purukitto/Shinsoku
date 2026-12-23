@@ -48,7 +48,12 @@ class Tab(val id: String, val incognito: Boolean, desktop: Boolean) {
     @Volatile
     private var pageAllowed = false
     private val blocked = AtomicInteger()
-    private val media = ConcurrentHashMap<String, Map<String, String>>()
+    /** What the page shows and plays, in the order it was found. */
+    private val media = java.util.Collections.synchronizedMap(LinkedHashMap<String, Map<String, Any>>())
+
+    /** The page's own picture (`og:image`), to stand for a stream's poster. */
+    @Volatile
+    private var pageImage = ""
     private var mediaPosted = false
     private var stateQueued = false
     private val scriptHandlers = ArrayList<ScriptHandler>()
@@ -186,10 +191,11 @@ class Tab(val id: String, val incognito: Boolean, desktop: Boolean) {
         }
         when (o.optString("k")) {
             "media" -> {
+                o.optString("page").takeIf { it.startsWith("http") }?.let { pageImage = it }
                 val items = o.optJSONArray("items") ?: return
                 for (i in 0 until items.length()) {
                     val m = items.getJSONObject(i)
-                    addMedia(m.optString("url"), m.optString("kind"))
+                    addMedia(m.optString("url"), m.optString("kind"), m.optString("poster"), m.optInt("w"), m.optInt("h"))
                 }
             }
             "pw" -> if (mainFrame && !incognito && Browser.savePasswords) offer(origin, o.optString("u"), o.optString("p"))
@@ -232,10 +238,19 @@ class Tab(val id: String, val incognito: Boolean, desktop: Boolean) {
 
     // ── what's on the page ───────────────────────────────────────────────────
 
-    private fun addMedia(url: String, kind: String) {
-        if (!url.startsWith("http") || media.size >= 40) return
+    private fun addMedia(url: String, kind: String, poster: String = "", w: Int = 0, h: Int = 0) {
+        if (!url.startsWith("http") || media.size >= MAX_MEDIA) return
         val key = url.substringBefore('#')
-        if (media.putIfAbsent(key, mapOf("url" to url, "kind" to kind)) != null) return
+        val item = mapOf<String, Any>("url" to url, "kind" to kind, "poster" to poster, "w" to w, "h" to h)
+        synchronized(media) {
+            // a player fetches the master playlist, then a variant of it: the
+            // master is the stream (the engine picks the best variant itself)
+            if (kind == "stream" && media.values.any { it["kind"] == "stream" && sameStream(it["url"] as String, url) }) return
+            val had = media[key]
+            // a video found by its request first, then in the page with a poster
+            if (had != null && !(had["poster"] == "" && poster.isNotEmpty())) return
+            media[key] = item
+        }
         if (mediaPosted) return
         mediaPosted = true
         Browser.onMain {
@@ -244,7 +259,9 @@ class Tab(val id: String, val incognito: Boolean, desktop: Boolean) {
         }
     }
 
-    fun mediaList(): List<Map<String, String>> = media.values.toList()
+    fun mediaList(): List<Map<String, Any>> = synchronized(media) {
+        media.values.map { m -> if (m["poster"] == "" && m["kind"] != "image") m + ("poster" to pageImage) else m }
+    }
 
     private fun postState() {
         if (stateQueued) return
@@ -344,6 +361,7 @@ class Tab(val id: String, val incognito: Boolean, desktop: Boolean) {
         pageHost = Blocker.hostOf(url)
         pageAllowed = Blocker.pageAllowed(url)
         blocked.set(0)
+        pageImage = ""
         if (media.isNotEmpty()) {
             media.clear()
             Browser.send("media", mapOf("tab" to id, "items" to emptyList<Any>()))
@@ -412,8 +430,20 @@ class Tab(val id: String, val incognito: Boolean, desktop: Boolean) {
             }
         }
 
+        /** Most media kept for one page; a long feed can show hundreds of pictures. */
+        private const val MAX_MEDIA = 400
+
         private val VIDEO = listOf(".mp4", ".webm", ".mkv", ".mov", ".m4v", ".3gp", ".flv", ".avi")
         private val AUDIO = listOf(".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wav")
+
+        /** Whether playlist [b] sits in or under the folder of playlist [a]: one of its variants. */
+        fun sameStream(a: String, b: String): Boolean {
+            val ua = Uri.parse(a)
+            val ub = Uri.parse(b)
+            if (ua.host != ub.host) return false
+            val dir = (ua.path ?: "").substringBeforeLast('/')
+            return (ub.path ?: "").startsWith("$dir/")
+        }
 
         /** A video or audio file, or an HLS playlist, by its address; null for anything else. */
         fun mediaKind(url: String): String? {

@@ -276,28 +276,70 @@ class ScriptMeta {
       s.replaceAllMapped(RegExp(r'[.+?^${}()|[\]\\]'), (m) => '\\${m[0]}');
 }
 
-/// A video, audio file or stream a page played or asked for.
+/// A video, audio file, stream or picture a page shows, plays or asked for.
 class SpottedMedia {
-  const SpottedMedia({required this.url, required this.kind});
+  const SpottedMedia({
+    required this.url,
+    required this.kind,
+    this.poster = '',
+    this.width = 0,
+    this.height = 0,
+  });
 
   final String url;
 
-  /// `stream` (HLS), `video` or `audio`.
+  /// `stream` (HLS), `video`, `audio` or `image`.
   final String kind;
 
+  /// A picture to preview a video by: its poster, or the page's own picture.
+  final String poster;
+
+  /// Its size in pixels, when the page knew it; 0 when not.
+  final int width;
+  final int height;
+
   bool get stream => kind == 'stream';
+  bool get image => kind == 'image';
+
+  /// What to show for it before it plays: the picture itself, or a poster.
+  String get thumb => image ? url : poster;
 
   /// The file's name from its address.
   String get name {
-    final seg = Uri.tryParse(url)?.pathSegments.where((s) => s.isNotEmpty).lastOrNull ?? '';
-    return seg.isEmpty ? hostOf(url) : Uri.decodeComponent(seg);
+    // the raw path: a page's address may carry a broken escape, which
+    // pathSegments would throw on
+    final path = Uri.tryParse(url)?.path ?? '';
+    final seg = path.split('/').where((s) => s.isNotEmpty).lastOrNull ?? '';
+    if (seg.isEmpty) return hostOf(url);
+    try {
+      return Uri.decodeComponent(seg);
+    } on FormatException {
+      return seg;
+    } on ArgumentError {
+      return seg;
+    }
   }
 
   String get kindLabel => switch (kind) {
     'stream' => 'Stream',
     'audio' => 'Audio',
+    'image' => 'Picture',
     _ => 'Video',
   };
+
+  /// "1920 × 1080", when the size is known.
+  String? get size => width > 0 && height > 0 ? '$width × $height' : null;
+
+  /// As the gallery takes it.
+  Map<String, Object> toMap() => {'url': url, 'kind': kind, 'poster': poster};
+
+  factory SpottedMedia.fromMap(Map<Object?, Object?> m) => SpottedMedia(
+    url: m['url'] as String,
+    kind: m['kind'] as String? ?? 'video',
+    poster: m['poster'] as String? ?? '',
+    width: (m['w'] as num?)?.toInt() ?? 0,
+    height: (m['h'] as num?)?.toInt() ?? 0,
+  );
 }
 
 /// A page the browser has been to.

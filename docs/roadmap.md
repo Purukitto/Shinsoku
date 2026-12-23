@@ -54,7 +54,7 @@ beyond that.
 | Take downloads from the browser | Done | Desktop, through the extension. Android, through the share menu, and from apps that hand downloads to a download manager |
 | Import links from a text file or the clipboard | Done | **Several links** in the Add dialog: paste them, or take them from the clipboard or a text or HTML file. On Android, sharing several links opens it |
 | Batch download by pattern (`file[1-20].jpg`) | Done | `[1-20]`, `[01-20]` and `[a-z]`, as many in one link as you like; up to 1,000 links a batch |
-| Grab every file on a page | Not started | |
+| Grab every file on a page | Partial | *Android*: every picture on a page, from the browser |
 
 ## Video and streams
 
@@ -65,7 +65,7 @@ beyond that.
 | MPEG-DASH | Not started | |
 | Convert `.ts` to `.mp4` when done | Not started | |
 | Join separate audio and video streams | Not started | |
-| Spot videos on a page | Done | The extension spots HLS on desktop. On Android the built-in browser lists the video, audio and HLS streams a page plays |
+| Spot videos on a page | Done | The extension spots HLS on desktop. On Android the built-in browser lists a page's video, audio, HLS streams and pictures, with a preview of each and a gallery of all of them |
 | Built-in player: play while downloading, picture-in-picture | Not started | |
 
 ## Torrents

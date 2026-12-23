@@ -131,6 +131,15 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
   /// or one whose link expired, else to the Add dialog.
   Future<void> _onCaught(BrowserDownload d) async {
     final downloads = ref.read(downloadsProvider.notifier);
+    if (d.urls.isNotEmpty) {
+      await downloads.addMany(
+        urls: d.urls,
+        connections: ref.read(settingsProvider).maxConnections,
+        headers: d.headers,
+      );
+      _say(d.urls.length == 1 ? 'Downloading 1 file' : 'Downloading ${d.urls.length} files');
+      return;
+    }
     final browser = ref.read(browserProvider.notifier);
     final waiting = ref.read(browserProvider).relinking;
     try {
