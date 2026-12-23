@@ -11,6 +11,8 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-23
+
 ### Changed
 
 - **Download multiple** replaces **Download all** in the Android browser, for videos as
@@ -411,7 +413,8 @@ changes ship here.
 - Request headers attached to a download, including forwarded cookies, are stored in
   plain text in the app's data folder.
 
-[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/Purukitto/Shinsoku/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/Purukitto/Shinsoku/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/Purukitto/Shinsoku/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Purukitto/Shinsoku/compare/v0.7.0...v0.8.0
