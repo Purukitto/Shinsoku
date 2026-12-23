@@ -25,6 +25,13 @@ const _sumW = 140.0;
 const _actionsW = 96.0;
 const _gap = 14.0;
 
+/// The columns a table [width] wide has room for, keeping 240 for the name:
+/// the average speed goes first, then the checksum, which moves under the name.
+({bool avg, bool sum}) _columns(double width) {
+  final name = width - 48 - _sizeW - _whenW - _actionsW - _gap * 3;
+  return (avg: name - _avgW - _sumW - _gap * 2 >= 240, sum: name - _sumW - _gap >= 240);
+}
+
 /// Finished downloads: a table on desktop (by day when in date order), rows on
 /// a phone, or a grid.
 class CompletedScreen extends ConsumerStatefulWidget {
@@ -157,8 +164,8 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
         return InkWell(
           onTap: d.skipped ? null : () => _act(_Action.open, d),
           child: Container(
-            height: 66,
-            padding: const EdgeInsets.only(left: 16, right: 6),
+            constraints: const BoxConstraints(minHeight: 66),
+            padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
             decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: c.line)),
             ),
@@ -168,7 +175,7 @@ class _CompletedScreenState extends ConsumerState<CompletedScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
@@ -292,6 +299,10 @@ class _TableHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final style = c.text.uiSm(color: c.mid);
+    return LayoutBuilder(builder: (context, box) => _row(c, style, _columns(box.maxWidth)));
+  }
+
+  Widget _row(SColors c, TextStyle style, ({bool avg, bool sum}) cols) {
     return Container(
       height: 32,
       padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -315,14 +326,16 @@ class _TableHeader extends StatelessWidget {
             width: _whenW,
             child: Text('Finished', style: style),
           ),
-          SizedBox(
-            width: _avgW,
-            child: Text('Average', style: style),
-          ),
-          SizedBox(
-            width: _sumW,
-            child: Text('Checksum', style: style),
-          ),
+          if (cols.avg)
+            SizedBox(
+              width: _avgW,
+              child: Text('Average', style: style),
+            ),
+          if (cols.sum)
+            SizedBox(
+              width: _sumW,
+              child: Text('Checksum', style: style),
+            ),
           const SizedBox(width: _actionsW),
         ],
       ),
@@ -364,7 +377,10 @@ class _DoneRowState extends State<_DoneRow> {
   bool _hovered = false;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, box) => _row(context, _columns(box.maxWidth)));
+
+  Widget _row(BuildContext context, ({bool avg, bool sum}) cols) {
     final c = context.colors;
     final d = widget.d;
     final verified = d.checksumVerified;
@@ -406,8 +422,19 @@ class _DoneRowState extends State<_DoneRow> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          d.host,
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(text: d.host),
+                              if (!cols.sum && sumIcon != null) ...[
+                                const TextSpan(text: '  ·  '),
+                                TextSpan(
+                                  text: sumText,
+                                  style: TextStyle(color: sumColor),
+                                ),
+                              ],
+                            ],
+                          ),
                           style: c.text.uiSm(color: c.low),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -426,32 +453,34 @@ class _DoneRowState extends State<_DoneRow> {
               width: _whenW,
               child: Text(timeAgo(d.completedAt), style: c.text.uiSm()),
             ),
-            SizedBox(
-              width: _avgW,
-              child: d.skipped
-                  // not downloaded, so no speed
-                  ? Text('Already there', style: c.text.uiSm(color: c.low))
-                  : Text(fmtSpeed(d.avgSpeedBps), style: c.text.monoSm(color: c.mid)),
-            ),
-            SizedBox(
-              width: _sumW,
-              child: Row(
-                children: [
-                  if (sumIcon != null) ...[
-                    Icon(sumIcon, size: 13, color: sumColor),
-                    const SizedBox(width: 6),
-                  ],
-                  Flexible(
-                    child: Text(
-                      sumText,
-                      style: c.text.monoSm(color: sumColor),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
+            if (cols.avg)
+              SizedBox(
+                width: _avgW,
+                child: d.skipped
+                    // not downloaded, so no speed
+                    ? Text('Already there', style: c.text.uiSm(color: c.low))
+                    : Text(fmtSpeed(d.avgSpeedBps), style: c.text.monoSm(color: c.mid)),
               ),
-            ),
+            if (cols.sum)
+              SizedBox(
+                width: _sumW,
+                child: Row(
+                  children: [
+                    if (sumIcon != null) ...[
+                      Icon(sumIcon, size: 13, color: sumColor),
+                      const SizedBox(width: 6),
+                    ],
+                    Flexible(
+                      child: Text(
+                        sumText,
+                        style: c.text.monoSm(color: sumColor),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             SizedBox(
               width: _actionsW,
               child: Row(

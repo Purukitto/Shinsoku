@@ -4,13 +4,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/browser.dart';
 import '../../providers/browser_provider.dart';
 import '../../theme/colors.dart';
+import '../../platform.dart';
 import '../../theme/text_styles.dart';
 import '../widgets/action_sheet.dart';
+import '../widgets/messages.dart';
 import '../widgets/s_btn.dart';
 
 /// What the page asks about, one thing at a time, in a bar over its bottom
-/// edge: a refused certificate, hiding an element, finding on the page,
-/// saving a sign-in, a blocked pop-up, or filling a saved sign-in.
+/// edge: hiding an element, finding on the page, saving a sign-in, a blocked
+/// pop-up, or filling a saved sign-in. Waiting for a new link lasts across
+/// pages, so it shrinks to a line above any of those.
 class BrowserBanner extends ConsumerWidget {
   const BrowserBanner({super.key});
 
@@ -21,28 +24,6 @@ class BrowserBanner extends ConsumerWidget {
     final c = context.colors;
     final tab = s.tab;
     final Widget? body = switch (s) {
-      _ when s.notice != null => _Line(
-        icon: Icons.gpp_bad_outlined,
-        iconColor: c.danger,
-        title: s.notice!,
-        actions: [SBtn(size: BtnSize.sm, onPressed: b.dismissNotice, child: const Text('Close'))],
-      ),
-      _ when s.relinking != null => _Line(
-        icon: Icons.link_rounded,
-        iconColor: c.amber,
-        title: 'Get a new link for ${s.relinking!.name}',
-        detail:
-            s.relinking!.error ??
-            'Start its download again on the page. Shinsoku carries on from where it stopped.',
-        actions: [
-          SBtn(
-            kind: BtnKind.plain,
-            size: BtnSize.sm,
-            onPressed: b.stopRelinking,
-            child: const Text('Stop waiting'),
-          ),
-        ],
-      ),
       _ when s.picking => _Line(
         icon: Icons.ads_click_rounded,
         title: s.picked == null ? 'Tap what to hide' : s.picked!.label,
@@ -60,7 +41,11 @@ class BrowserBanner extends ConsumerWidget {
             SBtn(
               kind: BtnKind.primary,
               size: BtnSize.sm,
-              onPressed: b.hidePicked,
+              onPressed: () {
+                final hid = b.hidePicked();
+                if (hid == null) return;
+                say(context, 'Hidden on ${hid.host}', undo: () => b.unhide(hid.host, hid.selector));
+              },
               child: const Text('Hide'),
             ),
           ],
@@ -138,7 +123,8 @@ class BrowserBanner extends ConsumerWidget {
       ),
       _ => null,
     };
-    if (body == null) return const SizedBox.shrink();
+    final wait = s.relinking;
+    if (body == null && wait == null) return const SizedBox.shrink();
     return Container(
       decoration: BoxDecoration(
         color: c.bg1,
@@ -148,7 +134,53 @@ class BrowserBanner extends ConsumerWidget {
         ],
       ),
       padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-      child: body,
+      child: body == null
+          ? _Line(
+              icon: Icons.link_rounded,
+              iconColor: c.amber,
+              title: 'Get a new link for ${wait!.name}',
+              detail:
+                  wait.error ??
+                  'Start its download again on the page. Shinsoku carries on from where it stopped.',
+              actions: [
+                SBtn(
+                  kind: BtnKind.plain,
+                  size: BtnSize.sm,
+                  onPressed: b.stopRelinking,
+                  child: const Text('Stop waiting'),
+                ),
+              ],
+            )
+          : wait == null
+          ? body
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.link_rounded, size: 18, color: c.amber),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        wait.error ?? 'Waiting for a new link for ${wait.name}',
+                        style: c.text.uiSm(color: wait.error == null ? c.mid : c.amber),
+                        maxLines: wait.error == null ? 1 : 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    SIconBtn(
+                      icon: Icons.close_rounded,
+                      size: 44,
+                      tooltip: 'Stop waiting',
+                      onPressed: b.stopRelinking,
+                    ),
+                  ],
+                ),
+                Container(height: 1, margin: const EdgeInsets.only(bottom: 12), color: c.line),
+                body,
+              ],
+            ),
     );
   }
 }
@@ -173,38 +205,49 @@ class _Line extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final text = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Icon(icon, size: 18, color: iconColor ?? c.mid),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: c.text.uiMd(), maxLines: 2, overflow: TextOverflow.ellipsis),
+              if (detail != null && detail!.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  detail!,
+                  style: mono ? c.text.monoSm(color: c.low) : c.text.uiSm(color: c.low),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+    // sideways there's width to spare and no height: the buttons go beside it
+    if (!isCompact(context)) {
+      return Row(
+        children: [
+          Expanded(child: text),
+          const SizedBox(width: 16),
+          Row(spacing: 6, children: actions),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Icon(icon, size: 18, color: iconColor ?? c.mid),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: c.text.uiMd(), maxLines: 2, overflow: TextOverflow.ellipsis),
-                  if (detail != null && detail!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      detail!,
-                      style: mono ? c.text.monoSm(color: c.low) : c.text.uiSm(color: c.low),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Wrap(alignment: WrapAlignment.end, spacing: 6, runSpacing: 6, children: actions),
+        text,
+        const SizedBox(height: 8),
+        Wrap(alignment: WrapAlignment.end, spacing: 6, children: actions),
       ],
     );
   }
@@ -236,7 +279,7 @@ class _FindBarState extends ConsumerState<_FindBar> {
       children: [
         Expanded(
           child: Container(
-            height: 38,
+            height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               color: c.input,

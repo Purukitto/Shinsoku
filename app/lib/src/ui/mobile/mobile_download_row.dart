@@ -76,8 +76,8 @@ class MobileDownloadRow extends ConsumerWidget {
       onLongPress: () => showDownloadActionSheet(context, ref, it),
       behavior: HitTestBehavior.opaque,
       child: Container(
-        height: 76,
-        padding: const EdgeInsets.only(left: 16, right: 6),
+        constraints: const BoxConstraints(minHeight: 76),
+        padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
         decoration: BoxDecoration(
           border: Border(bottom: BorderSide(color: c.line)),
         ),
@@ -87,7 +87,7 @@ class MobileDownloadRow extends ConsumerWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(

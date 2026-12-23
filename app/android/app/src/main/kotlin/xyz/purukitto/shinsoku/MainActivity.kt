@@ -96,6 +96,17 @@ class MainActivity : FlutterActivity() {
         if (savedInstanceState == null) receive(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        Browser.visible(true)
+    }
+
+    // a page doesn't play on once the app is out of sight
+    override fun onStop() {
+        Browser.visible(false)
+        super.onStop()
+    }
+
     override fun onDestroy() {
         Browser.detach(this)
         super.onDestroy()

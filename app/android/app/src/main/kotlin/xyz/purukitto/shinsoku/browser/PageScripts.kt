@@ -136,6 +136,9 @@ object PageScripts {
 })();
 """
 
+    /** Stops what the page plays. */
+    const val PAUSE = "document.querySelectorAll('video,audio').forEach(v => v.pause())"
+
     /**
      * Element picker: a tap marks the element under it (scrolling still
      * works) and sends a selector for it; [UP] widens to its parent and

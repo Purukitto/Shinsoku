@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show AnyhowException;
 import 'package:material_ui/material_ui.dart';
+import '../../models/browser.dart';
 import '../../models/format.dart';
 import '../../models/links.dart';
 import '../../platform.dart';
@@ -23,6 +24,7 @@ import '../desktop/screens/detail_screen.dart';
 import '../desktop/screens/empty_screen.dart';
 import '../desktop/screens/settings_screen.dart';
 import '../widgets/list_tools.dart';
+import '../widgets/messages.dart';
 import '../widgets/logo.dart';
 import '../widgets/s_btn.dart';
 import '../widgets/segmented_control.dart';
@@ -114,15 +116,7 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
     }
     final link = findLink(text);
     if (link == null) {
-      final c = context.colors;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: c.bg3,
-          content: Text('No link in what was shared', style: c.text.uiBase(color: c.hi)),
-        ),
-      );
-      return;
+      return say(context, 'No link in what was shared');
     }
     setState(() => _tab = _Tab.downloading);
     _showAdd(url: link);
@@ -131,6 +125,9 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
   /// A download the browser caught: to the download waiting for a new link,
   /// or one whose link expired, else to the Add dialog.
   Future<void> _onCaught(BrowserDownload d) async {
+    if (!canFetch(d.url)) {
+      return _say('That file exists only inside the page, so Shinsoku can’t download it');
+    }
     final downloads = ref.read(downloadsProvider.notifier);
     if (d.urls.isNotEmpty) {
       await downloads.addMany(
@@ -165,15 +162,7 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
   }
 
   void _say(String text) {
-    if (!mounted) return;
-    final c = context.colors;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: c.bg3,
-        content: Text(text, style: c.text.uiBase(color: c.hi)),
-      ),
-    );
+    if (mounted) say(context, text);
   }
 
   void _closeSearch() {
@@ -791,11 +780,22 @@ class _BottomNav extends StatelessWidget {
                 child: Icon(icon, size: 20, color: on ? tint : c.mid),
               ),
               const SizedBox(height: 4),
-              Text(
-                label,
-                style: c.text
-                    .uiSm(color: on ? c.hi : c.mid)
-                    .copyWith(fontWeight: on ? FontWeight.w600 : FontWeight.w400),
+              // on one line whatever the text size: the icon says it too
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.3,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: c.text
+                          .uiSm(color: on ? c.hi : c.mid)
+                          .copyWith(fontWeight: on ? FontWeight.w600 : FontWeight.w400),
+                    ),
+                  ),
+                ),
               ),
             ],
           ),

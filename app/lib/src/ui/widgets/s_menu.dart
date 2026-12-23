@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../platform.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
 
@@ -54,7 +55,7 @@ Future<T?> showSMenu<T>(BuildContext anchor, List<SMenuItem<T>?> items) {
         else
           PopupMenuItem<T>(
             value: i.value,
-            height: 36,
+            height: isTouch(anchor) ? touchTarget : 36,
             enabled: i.enabled,
             child: Opacity(
               opacity: i.enabled ? 1 : 0.45,

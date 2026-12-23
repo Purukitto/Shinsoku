@@ -202,6 +202,21 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
     return t.startsWith('http://') || t.startsWith('https://');
   }
 
+  /// Why what's in the field can't be downloaded, when it's an address of
+  /// another kind: one a web page made for itself, say, or a magnet link.
+  String? get _notHttp {
+    final t = _ctrl.text.trim();
+    final kind = RegExp(r'^([a-z][a-z0-9+.-]*):', caseSensitive: false).firstMatch(t)?.group(1);
+    // "example.com:8080" is a host still being typed
+    if (_isUrl || kind == null || kind.contains('.') || 'https'.startsWith(kind.toLowerCase())) {
+      return null;
+    }
+    return switch (kind.toLowerCase()) {
+      'blob' || 'data' => 'That file exists only inside the web page, so it can’t be downloaded.',
+      final k => 'Shinsoku downloads http and https links, not $k: ones.',
+    };
+  }
+
   /// The probe flags an `.m3u8` link with this MIME (see `probe_url` in the core).
   bool get _isHls => _probe != null && _isHlsResult(_probe!);
 
@@ -334,7 +349,7 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
   Widget _nameField() {
     final c = context.colors;
     return Container(
-      height: 34,
+      height: isTouch(context) ? touchTarget : 34,
       alignment: Alignment.centerLeft,
       decoration: BoxDecoration(
         color: c.input,
@@ -650,18 +665,23 @@ class _AddDownloadModalState extends ConsumerState<AddDownloadModal> {
                       _severalOffer(c),
                     ] else ...[
                       Container(
-                        height: 78,
+                        constraints: const BoxConstraints(minHeight: 78),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: _error != null ? c.danger.withValues(alpha: 0.5) : c.line,
                           ),
                         ),
-                        child: Center(
-                          child: Text(
-                            _error ?? (_probing ? 'Reading link…' : 'Awaiting a valid link…'),
-                            style: c.text.monoSm(color: _error != null ? c.danger : c.low),
-                          ),
+                        child: Text(
+                          _error ??
+                              _notHttp ??
+                              (_probing ? 'Reading link…' : 'Awaiting a valid link…'),
+                          textAlign: TextAlign.center,
+                          style: _notHttp != null
+                              ? c.text.uiBase(color: c.amber)
+                              : c.text.monoSm(color: _error != null ? c.danger : c.low),
                         ),
                       ),
                     ],

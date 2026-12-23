@@ -294,11 +294,13 @@ what you don't want. A long press on a link or image downloads it.
   your own, and sites left alone. **Hide an element** in the menu hides one by tapping
   it.
 - Userscripts, from an address or written in the app, with the common `GM_` calls.
-- **Translate page** opens the page through Google Translate, in the phone's language.
+- **Translate** in the menu opens the page through Google Translate, in the phone's language.
 - **Secure DNS** looks sites up over HTTPS or TLS with Cloudflare, Google, Quad9,
   AdGuard or a server of your own.
 - Saved passwords, offered for saving when you sign in and filled when you tap
   **Fill**; showing one asks for the screen lock.
+- Sites that ask for a name and password in a box of their own, such as routers. What you
+  type is kept only while the tab is open, and goes with the downloads started there.
 - Find on page, desktop site, and clearing history, cookies, site data and the cache.
 
 ### HLS streams

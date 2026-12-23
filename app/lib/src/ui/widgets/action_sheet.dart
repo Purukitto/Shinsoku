@@ -30,10 +30,12 @@ class SheetItem<T> {
 
 /// A phone's menu: a sheet from the bottom with a line of what it's about
 /// ([title]) and a line for each of [items]; a null item draws a divider.
-/// Returns what was picked.
+/// [tiles] stand side by side above them: what's wanted most often, with a
+/// label of a word or two. Returns what was picked.
 Future<T?> showActionSheet<T>(
   BuildContext context, {
   String? title,
+  List<SheetItem<T>> tiles = const [],
   required List<SheetItem<T>?> items,
 }) => showModalBottomSheet<T>(
   context: context,
@@ -44,7 +46,7 @@ Future<T?> showActionSheet<T>(
     final c = sheet.colors;
     return SafeArea(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.8),
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.9),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -60,6 +62,16 @@ Future<T?> showActionSheet<T>(
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+              if (tiles.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: Row(
+                    spacing: 6,
+                    children: [for (final a in tiles) Expanded(child: _Tile(a))],
+                  ),
+                ),
+                Container(height: 1, margin: const EdgeInsets.only(bottom: 4), color: c.line),
+              ],
               for (final a in items)
                 if (a == null)
                   Container(
@@ -71,7 +83,7 @@ Future<T?> showActionSheet<T>(
                   InkWell(
                     onTap: () => Navigator.pop(sheet, a.value),
                     child: Container(
-                      height: 52,
+                      constraints: const BoxConstraints(minHeight: 52),
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: Row(
                         children: [
@@ -109,3 +121,43 @@ Future<T?> showActionSheet<T>(
     );
   },
 );
+
+class _Tile extends StatelessWidget {
+  const _Tile(this.item);
+
+  final SheetItem<Object?> item;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final on = item.checked ?? false;
+    return Semantics(
+      button: true,
+      selected: item.checked,
+      child: InkWell(
+        onTap: () => Navigator.pop(context, item.value),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 60),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+          decoration: BoxDecoration(
+            color: on ? c.bg3 : c.bg2,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: on ? c.lineHi : c.line),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(item.icon, size: 20, color: on ? c.accent : c.mid),
+              const SizedBox(height: 5),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(item.label, style: c.text.uiSm(color: c.hi), maxLines: 1),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -77,6 +77,51 @@ class _GalleryPageState extends ConsumerState<GalleryPage> with WidgetsBindingOb
       value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
       child: Scaffold(
         backgroundColor: Colors.black,
+        // under both bars; messages float above the lower one
+        extendBody: true,
+        // what it is, and taking it
+        bottomNavigationBar: Container(
+          color: const Color(0xB3000000),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          m.name,
+                          style: c.text.uiMd(color: c.hi),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          [m.kindLabel, ?m.size, hostOf(m.url)].join(' · '),
+                          style: c.text.uiSm(color: c.mid),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SBtn(
+                    kind: BtnKind.primary,
+                    icon: Icons.download_rounded,
+                    // a picture was just looked at: no dialog to go through
+                    onPressed: () => m.image ? b.downloadMany([m]) : b.downloadMedia(m),
+                    child: const Text('Download'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
         body: Stack(
           children: [
             Positioned.fill(
@@ -124,54 +169,6 @@ class _GalleryPageState extends ConsumerState<GalleryPage> with WidgetsBindingOb
                       ),
                       const SizedBox(width: 8),
                     ],
-                  ),
-                ),
-              ),
-            ),
-            // what it is, and taking it
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: Container(
-                color: const Color(0xB3000000),
-                child: SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                m.name,
-                                style: c.text.uiMd(color: c.hi),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                [m.kindLabel, ?m.size, hostOf(m.url)].join(' · '),
-                                style: c.text.uiSm(color: c.mid),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        SBtn(
-                          kind: BtnKind.primary,
-                          icon: Icons.download_rounded,
-                          // a picture was just looked at: no dialog to go through
-                          onPressed: () => m.image ? b.downloadMany([m]) : b.downloadMedia(m),
-                          child: const Text('Download'),
-                        ),
-                      ],
-                    ),
                   ),
                 ),
               ),

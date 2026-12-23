@@ -9,6 +9,7 @@ import '../../providers/browser_provider.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
 import '../widgets/ext_chip.dart';
+import '../widgets/messages.dart';
 import '../widgets/s_btn.dart';
 import '../widgets/segmented_control.dart';
 import 'gallery_page.dart';
@@ -100,6 +101,19 @@ class _MediaSheetState extends ConsumerState<_MediaSheet> {
         ),
       );
     }
+    // the page moved on under the sheet
+    if (media.isEmpty) {
+      return const SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(top: 16),
+          child: EmptyNote(
+            icon: Icons.perm_media_outlined,
+            title: 'Nothing on this page any more',
+            text: 'Videos and pictures show up here as the page loads them.',
+          ),
+        ),
+      );
+    }
     return _SheetFrame(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -113,12 +127,10 @@ class _MediaSheetState extends ConsumerState<_MediaSheet> {
                 SBtn(
                   size: BtnSize.sm,
                   icon: Icons.view_day_outlined,
-                  onPressed: media.isEmpty
-                      ? null
-                      : () {
-                          Navigator.pop(context);
-                          openGallery(context, media, 0);
-                        },
+                  onPressed: () {
+                    Navigator.pop(context);
+                    openGallery(context, media, 0);
+                  },
                   child: const Text('Gallery'),
                 ),
               ],

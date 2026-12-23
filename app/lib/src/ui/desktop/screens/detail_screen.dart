@@ -48,7 +48,7 @@ class DetailScreen extends ConsumerWidget {
               onTap: onBack,
               behavior: HitTestBehavior.opaque,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
+                padding: EdgeInsets.symmetric(vertical: isTouch(context) ? 13 : 6),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

@@ -229,9 +229,16 @@ object SecureDns {
 
     /**
      * Loads [req] with this DNS for WebView, or null to leave it to WebView
-     * (a request with a body, or anything but http and https).
+     * (a request with a body, or anything but http and https). [auth] is what
+     * the user typed into the site's login box, and [failed] hears of a page
+     * that couldn't be loaded.
      */
-    fun fetch(req: WebResourceRequest, cookies: CookieManager): WebResourceResponse? {
+    fun fetch(
+        req: WebResourceRequest,
+        cookies: CookieManager,
+        auth: String? = null,
+        failed: () -> Unit = {},
+    ): WebResourceResponse? {
         if (!on || req.method != "GET") return null
         val url = req.url.toString()
         if (!url.startsWith("http://") && !url.startsWith("https://")) return null
@@ -247,12 +254,18 @@ object SecureDns {
             b.header(k, v)
         }
         cookies.getCookie(url)?.let { b.header("Cookie", it) }
+        auth?.let { b.header("Authorization", it) }
         return try {
             val resp = (if (main) pages else files).newCall(b.build()).execute()
             if (main && resp.isRedirect) {
                 val to = resp.header("Location")?.let { resp.request.url.resolve(it)?.toString() }
                 resp.close()
                 return html(200, "OK", redirectPage(to ?: url))
+            }
+            // only WebView can put up a login box, so it asks the site itself
+            if (main && resp.code == 401) {
+                resp.close()
+                return null
             }
             val body = resp.body ?: return null
             val type = body.contentType()
@@ -267,6 +280,7 @@ object SecureDns {
             WebResourceResponse(mime, type?.charset()?.name(), code, resp.message.ifEmpty { "OK" }, headers, body.byteStream())
         } catch (e: Exception) {
             if (main) {
+                failed()
                 html(502, "Bad Gateway", errorPage(url, e.message ?: e.toString()))
             } else {
                 WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", emptyMap(), ByteArrayInputStream(ByteArray(0)))

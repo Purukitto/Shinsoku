@@ -5,6 +5,7 @@ import '../../models/list_query.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/list_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../platform.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
 import 's_btn.dart';
@@ -127,50 +128,61 @@ class PageHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    // with large text the title keeps the line, and the tools go below it
+    final large = compact && MediaQuery.textScalerOf(context).scale(1) > 1.4;
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: title),
+              if (count != null)
+                TextSpan(
+                  text: '  $count',
+                  style: c.text.head(size: 15, color: c.mid, weight: FontWeight.w500),
+                ),
+            ],
+          ),
+          style: c.text.head(size: 21),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (summary != null) ...[
+          const SizedBox(height: 4),
+          DefaultTextStyle(
+            style: c.text.uiBase(color: c.mid).copyWith(fontSize: 13),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            child: summary!,
+          ),
+        ],
+      ],
+    );
     return Padding(
       padding: compact
           ? const EdgeInsets.fromLTRB(16, 16, 8, 10)
           : const EdgeInsets.fromLTRB(24, 20, 24, 14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: actions.isEmpty
+          ? text
+          : large
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(text: title),
-                      if (count != null)
-                        TextSpan(
-                          text: '  $count',
-                          style: c.text.head(size: 15, color: c.mid, weight: FontWeight.w500),
-                        ),
-                    ],
-                  ),
-                  style: c.text.head(size: 21),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (summary != null) ...[
-                  const SizedBox(height: 4),
-                  DefaultTextStyle(
-                    style: c.text.uiBase(color: c.mid).copyWith(fontSize: 13),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    child: summary!,
-                  ),
-                ],
+                text,
+                Row(mainAxisAlignment: MainAxisAlignment.end, spacing: 4, children: actions),
+              ],
+            )
+          : Row(
+              crossAxisAlignment: summary == null
+                  ? CrossAxisAlignment.center
+                  : CrossAxisAlignment.end,
+              children: [
+                Expanded(child: text),
+                const SizedBox(width: 12),
+                Row(spacing: compact ? 0 : 8, children: actions),
               ],
             ),
-          ),
-          if (actions.isNotEmpty) ...[
-            const SizedBox(width: 12),
-            Row(spacing: compact ? 0 : 8, children: actions),
-          ],
-        ],
-      ),
     );
   }
 }
@@ -290,9 +302,9 @@ class ThroughputStrip extends ConsumerWidget {
       builder: (context, box) {
         final wide = box.maxWidth >= 560;
         return Container(
-          height: compact ? 52 : 64,
+          height: heightFor(context, compact ? 52 : 64, fontSize: 21),
           margin: compact
-              ? const EdgeInsets.fromLTRB(16, 0, 16, 6)
+              ? const EdgeInsets.fromLTRB(16, 6, 16, 6)
               : const EdgeInsets.fromLTRB(24, 0, 24, 14),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
@@ -385,8 +397,10 @@ class StateChips extends ConsumerWidget {
           button: true,
           child: GestureDetector(
             onTap: () => filter.setState(s),
+            behavior: HitTestBehavior.opaque,
             child: Container(
-              height: 32,
+              // drawn 32 high, and answers over the whole strip
+              margin: const EdgeInsets.symmetric(vertical: 6),
               padding: const EdgeInsets.symmetric(horizontal: 11),
               decoration: BoxDecoration(
                 color: on ? c.bg3 : Colors.transparent,
@@ -419,10 +433,10 @@ class StateChips extends ConsumerWidget {
     }
 
     return SizedBox(
-      height: 44,
+      height: heightFor(context, touchTarget),
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(16, 0, 10, 12),
+        padding: const EdgeInsets.fromLTRB(16, 0, 10, 0),
         children: [
           chip(null, 'All', total),
           for (final (i, st) in ActiveState.values.indexed)
@@ -512,7 +526,7 @@ class SectionHead extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Container(
-      height: 30,
+      height: heightFor(context, 30),
       alignment: Alignment.bottomLeft,
       padding: EdgeInsets.fromLTRB(compact ? 16 : 24, 0, 16, 5),
       child: Row(
