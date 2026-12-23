@@ -28,13 +28,20 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       std::find(command_line_arguments.begin(), command_line_arguments.end(),
                 "--apply-update") != command_line_arguments.end();
 
+  // The screenshot harness (lib/main_screenshots.dart): it runs beside the
+  // installed app, on mock data and in folders of its own.
+  const bool screenshots =
+      std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                "--screenshots") != command_line_arguments.end();
+
   // One copy per user session: two would run two engines over the same
   // download files. Opening the app again brings the running copy forward;
   // a startup launch while it already runs just exits.
   HANDLE single_instance =
-      applying ? nullptr
-               : ::CreateMutexW(nullptr, FALSE, L"Local\\xyz.purukitto.shinsoku");
-  if (!applying && ::GetLastError() == ERROR_ALREADY_EXISTS) {
+      applying || screenshots
+          ? nullptr
+          : ::CreateMutexW(nullptr, FALSE, L"Local\\xyz.purukitto.shinsoku");
+  if (single_instance && ::GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND running = FlutterWindow::FindRunning();
     if (running && !autostart) {
       DWORD pid = 0;

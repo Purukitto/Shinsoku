@@ -159,10 +159,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            ...screenshotOverrides,
+            ...screenshotOverridesWith(update: () => update),
             capturePairAskProvider.overrideWith((ref) => Stream.value(null)),
             appVersionProvider.overrideWith((ref) async => '0.9.2'),
-            updateProvider.overrideWith(() => update),
             browserProvider.overrideWith(_Browser.new),
           ],
           child: MaterialApp(theme: AppTheme.dark(SAccent.volt), home: home),

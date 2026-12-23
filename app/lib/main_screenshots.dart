@@ -24,6 +24,7 @@ import 'src/providers/downloads_provider.dart';
 import 'src/rust/frb_generated.dart';
 import 'src/screenshots/mock_data.dart';
 import 'src/screenshots/mock_providers.dart';
+import 'src/screenshots/scratch_storage.dart';
 import 'src/theme/app_theme.dart';
 import 'src/theme/colors.dart';
 import 'src/theme/text_styles.dart';
@@ -33,8 +34,12 @@ import 'src/ui/desktop/desktop_shell.dart';
 /// docs/screenshots relative to the app working directory.
 const String _shotDirDefine = String.fromEnvironment('SHOT_DIR');
 
+/// What a shot shows, in logical pixels; every gallery PNG is twice this.
+const _shotSize = Size(1240, 800);
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  useScratchStorage();
   // The Add dialog's `probe_url` is a standalone bridge call (no engine); init
   // the native lib so pasting a real URL renders a real preview card.
   await RustLib.init();
@@ -47,7 +52,7 @@ Future<void> main() async {
   await windowManager.ensureInitialized();
   windowManager.waitUntilReadyToShow(
     const WindowOptions(
-      size: Size(1240, 800),
+      size: _shotSize,
       minimumSize: Size(900, 600),
       center: true,
       title: 'Shinsoku — Screenshot harness',
@@ -109,8 +114,20 @@ class _ScreenshotHarnessState extends State<_ScreenshotHarness> {
     return true;
   }
 
+  /// Windows counts its invisible frame in the window's size, so a window of
+  /// [_shotSize] holds a little less: grow it until the app itself has that size.
+  Future<void> _fitWindow() async {
+    final view = View.of(context);
+    final short = _shotSize - (view.physicalSize / view.devicePixelRatio) as Offset;
+    if (short == Offset.zero) return;
+    await windowManager.setSize((await windowManager.getSize()) + short);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+  }
+
   Future<void> _capture(String filename) async {
     final c = context.colors;
+    await _fitWindow();
+    if (!mounted) return;
     // Drop any lingering toast and wait for a clean paint so it can't leak into
     // the captured frame.
     _msgKey.currentState?.removeCurrentSnackBar();

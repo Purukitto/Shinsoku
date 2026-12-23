@@ -19,4 +19,4 @@ echo 'Keys: F1 hero  F2 active  F3 detail  F4 add  F5 settings  F6 completed'
 
 cd "$repo/app"
 flutter run -t lib/main_screenshots.dart -d "$device" --release \
-    --dart-define="SHOT_DIR=$shot_dir"
+    --dart-define="SHOT_DIR=$shot_dir" --dart-entrypoint-args=--screenshots
