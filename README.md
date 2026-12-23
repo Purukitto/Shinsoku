@@ -282,8 +282,9 @@ phone the browser is where downloads are found. A download a page starts opens t
 dialog with the page's cookie, address and browser name, so links behind a login work.
 The media button counts the videos, audio, HLS streams and pictures on a page. Tap it for
 a list with a picture of each, tap one to see it full screen before downloading it, or
-open **Gallery** to swipe through all of them. **Download all** takes every picture at
-once. A long press on a link or image downloads it.
+open **Gallery** to swipe through all of them. **Download
+multiple** takes several at once: everything is checked to begin with, and you leave out
+what you don't want. A long press on a link or image downloads it.
 
 - Tabs, private tabs, bookmarks and history. Private tabs keep nothing in history, and
   their cookies and site data go when the last one closes (on a WebView too old for

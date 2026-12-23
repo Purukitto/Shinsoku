@@ -279,7 +279,7 @@ document.body.style.maxWidth = 'none';
       await event({'type': 'state', 'tab': s().current, 'url': 'https://pics.example/gallery'});
       final got = <BrowserDownload>[];
       final sub = b().downloads.listen(got.add);
-      await b().downloadAll(const [
+      await b().downloadMany(const [
         SpottedMedia(url: 'https://cdn.example/1.jpg', kind: 'image'),
         SpottedMedia(url: 'https://cdn.example/2.jpg', kind: 'image'),
       ]);
@@ -291,7 +291,7 @@ document.body.style.maxWidth = 'none';
         ('User-Agent', 'UA'),
       ]);
       // one site's cookie never goes to another
-      await b().downloadAll(const [
+      await b().downloadMany(const [
         SpottedMedia(url: 'https://cdn.example/1.jpg', kind: 'image'),
         SpottedMedia(url: 'https://other.example/2.jpg', kind: 'image'),
       ]);

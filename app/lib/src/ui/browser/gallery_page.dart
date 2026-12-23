@@ -13,6 +13,7 @@ import '../../theme/app_theme.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
 import '../widgets/s_btn.dart';
+import 'media_sheet.dart';
 
 /// Draws the gallery's feed in place of its WebView, where there is none
 /// (tests, the screenshot gallery).
@@ -72,10 +73,6 @@ class _GalleryPageState extends ConsumerState<GalleryPage> with WidgetsBindingOb
     final b = ref.read(browserProvider.notifier);
     final items = widget.items;
     final m = items[_at];
-    final pictures = [
-      for (final i in items)
-        if (i.image) i,
-    ];
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
       child: Scaffold(
@@ -106,15 +103,25 @@ class _GalleryPageState extends ConsumerState<GalleryPage> with WidgetsBindingOb
                       ),
                       const SizedBox(width: 4),
                       Text('${_at + 1} / ${items.length}', style: c.text.monoBase(color: c.hi)),
-                      const Spacer(),
-                      if (pictures.length > 1)
-                        SBtn(
-                          size: BtnSize.sm,
-                          kind: BtnKind.ghost,
-                          icon: Icons.download_rounded,
-                          onPressed: () => b.downloadAll(pictures),
-                          child: Text('All ${pictures.length} pictures'),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: items.length > 1
+                              // shrinks rather than overflows with large text
+                              ? FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: SBtn(
+                                    size: BtnSize.sm,
+                                    kind: BtnKind.ghost,
+                                    icon: Icons.download_rounded,
+                                    onPressed: () => showMediaPicker(context, items),
+                                    child: const Text('Download multiple'),
+                                  ),
+                                )
+                              : null,
                         ),
+                      ),
                       const SizedBox(width: 8),
                     ],
                   ),
@@ -160,7 +167,7 @@ class _GalleryPageState extends ConsumerState<GalleryPage> with WidgetsBindingOb
                           kind: BtnKind.primary,
                           icon: Icons.download_rounded,
                           // a picture was just looked at: no dialog to go through
-                          onPressed: () => m.image ? b.downloadAll([m]) : b.downloadMedia(m),
+                          onPressed: () => m.image ? b.downloadMany([m]) : b.downloadMedia(m),
                           child: const Text('Download'),
                         ),
                       ],
