@@ -466,6 +466,9 @@ class BookmarksPage extends ConsumerWidget {
                           if (context.mounted) await _copyLink(context, m.url);
                         case 'remove':
                           b.removeBookmark(m.url);
+                          if (context.mounted) {
+                            say(context, 'Bookmark removed', undo: () => b.restoreBookmarks(marks));
+                          }
                       }
                     },
                   ),

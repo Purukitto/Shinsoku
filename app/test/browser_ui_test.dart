@@ -430,6 +430,28 @@ void main() {
     await end(t);
   });
 
+  testWidgets('a bookmark removed from the list can be put back', (t) async {
+    await open(
+      t,
+      saved: {
+        'bookmarks': [
+          {'u': 'https://a.example/', 't': 'A'},
+          {'u': 'https://b.example/', 't': 'B'},
+        ],
+      },
+    );
+    await push(t, const BookmarksPage());
+    await t.tap(find.byTooltip('More').first);
+    await settle(t);
+    await t.tap(find.text('Remove bookmark'));
+    await settle(t);
+    expect(s().bookmarks.map((m) => m.title), ['B']);
+    await t.tap(find.text('Undo'));
+    await settle(t);
+    expect(s().bookmarks.map((m) => m.title), ['A', 'B']);
+    await end(t);
+  });
+
   testWidgets('the gallery’s message leaves Download in reach', (t) async {
     await open(t);
     await page(t, 'https://a.example/');

@@ -833,6 +833,12 @@ class BrowserNotifier extends Notifier<BrowserState> {
     return state.isBookmarked(t.url);
   }
 
+  /// Puts back [marks], as they were before one was removed.
+  void restoreBookmarks(List<Bookmark> marks) {
+    state = state.copyWith(bookmarks: marks);
+    _save();
+  }
+
   void removeBookmark(String url) {
     state = state.copyWith(bookmarks: state.bookmarks.where((b) => b.url != url).toList());
     _save();
