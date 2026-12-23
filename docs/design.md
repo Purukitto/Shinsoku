@@ -108,6 +108,10 @@ Its settings are pages of their own built from the same cards and rows as Settin
 The gallery is black in either theme, as what it shows brings its own colours, with one
 bar above (which one this is) and one below (its name, and Download).
 
+**Messages** (snack bars) float over the page only: never over the sidebar, the status
+bar, the tabs or the browser's bar. Their action is a small filled button in `hi`; the
+accent isn't readable enough there in light mode.
+
 ## Building blocks
 
 | Widget | For |

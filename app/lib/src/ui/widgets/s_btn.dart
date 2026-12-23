@@ -52,7 +52,12 @@ class _SBtnState extends State<SBtn> {
         children: [
           if (widget.icon != null) ...[Icon(widget.icon, size: iconSize), const SizedBox(width: 7)],
           DefaultTextStyle(
-            style: c.text.uiBase().copyWith(fontSize: fontSize),
+            // on the accent gradient only its ink reads at 4.5:1
+            style: widget.kind == BtnKind.primary
+                ? c.text
+                      .uiBase(color: c.accentInk)
+                      .copyWith(fontSize: fontSize, fontWeight: FontWeight.w600)
+                : c.text.uiBase().copyWith(fontSize: fontSize),
             child: widget.child,
           ),
         ],
@@ -71,14 +76,9 @@ class _SBtnState extends State<SBtn> {
               height: h,
               padding: pad,
               decoration: BoxDecoration(gradient: c.accentGradient, borderRadius: radius),
-              child: DefaultTextStyle(
-                style: c.text
-                    .uiBase(color: c.accentInk)
-                    .copyWith(fontSize: fontSize, fontWeight: FontWeight.w600),
-                child: IconTheme(
-                  data: IconThemeData(color: c.accentInk),
-                  child: content,
-                ),
+              child: IconTheme(
+                data: IconThemeData(color: c.accentInk),
+                child: content,
               ),
             ),
           ),

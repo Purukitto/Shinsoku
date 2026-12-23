@@ -11,6 +11,23 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+### Changed
+
+- **Download multiple** replaces **Download all** in the Android browser, for videos as
+  well as pictures, and in the gallery. Everything starts checked; tap any to leave it
+  out, or use **Check all** and **Uncheck all**. **Download (n)** says how many it will
+  take.
+
+### Fixed
+
+- The message after an update no longer covers navigation: on desktop it stays beside
+  the sidebar and above the status bar, and in the Android browser above the browser's
+  own bar. It closes by itself after ten seconds, or with its ✕. Other messages keep
+  clear in the same way.
+- **What's new** in that message can be read: its text was nearly the colour of the
+  panel in dark mode. The labels on the coloured main buttons are dark now too, as
+  they were meant to be.
+
 ## [0.9.1] - 2026-12-23
 
 ### Added

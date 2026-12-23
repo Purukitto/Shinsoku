@@ -26,6 +26,7 @@ import '../widgets/list_tools.dart';
 import '../widgets/logo.dart';
 import '../widgets/s_btn.dart';
 import '../widgets/segmented_control.dart';
+import '../widgets/whats_new_bar.dart';
 import 'mobile_download_row.dart';
 
 enum _Tab { downloading, completed, browser, settings }
@@ -289,13 +290,7 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
       final version = ref.read(updateProvider).newIn;
       ref.read(updateProvider.notifier).ackJustUpdated();
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text('Shinsoku is now $version'),
-          action: SnackBarAction(
-            label: 'What’s new',
-            onPressed: () => setState(() => _tab = _Tab.settings),
-          ),
-        ),
+        whatsNewBar(version: '$version', onOpen: () => setState(() => _tab = _Tab.settings)),
       );
     });
     final clipLink = _clipLink;
@@ -411,7 +406,14 @@ class _MobileShellState extends ConsumerState<MobileShell> with WidgetsBindingOb
         floatingActionButton: _tab == _Tab.downloading && activeCount > 0
             ? _AddButton(onTap: _showAdd)
             : null,
-        bottomNavigationBar: _BottomNav(tab: _tab, onSelect: (t) => setState(() => _tab = t)),
+        // the browser's own bar goes with the tabs, so messages float above both
+        bottomNavigationBar: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (browsing) const BrowserToolBar(),
+            _BottomNav(tab: _tab, onSelect: (t) => setState(() => _tab = t)),
+          ],
+        ),
       ),
     );
   }

@@ -55,7 +55,12 @@ abstract final class AppTheme {
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: c.bg3,
-      contentTextStyle: c.text.uiBase(),
+      contentTextStyle: c.text.uiBase(color: c.hi),
+      // unset, Material draws these in the ink meant for the accent fill,
+      // which can't be read on a dark panel
+      actionTextColor: c.hi,
+      actionBackgroundColor: c.bg4,
+      closeIconColor: c.mid,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
