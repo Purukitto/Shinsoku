@@ -274,6 +274,24 @@ object SecureDns {
         }
     }
 
+    /** A picture at [url] as the page [page] would fetch it; null when it isn't there or is very large. */
+    fun bytes(url: String, cookies: CookieManager, agent: String?, page: String?): ByteArray? {
+        val b = Request.Builder().url(url).tag(CookieManager::class.java, cookies)
+        agent?.let { b.header("User-Agent", it) }
+        page?.let { b.header("Referer", it) }
+        cookies.getCookie(url)?.let { b.header("Cookie", it) }
+        (if (on) files else bootstrap).newCall(b.build()).execute().use { resp ->
+            val body = resp.body
+            if (!resp.isSuccessful || body == null || body.contentLength() > MAX_PICTURE) return null
+            // no length given: stop reading once it is too large
+            val source = body.source()
+            if (source.request(MAX_PICTURE + 1)) return null
+            return source.readByteArray()
+        }
+    }
+
+    private const val MAX_PICTURE = 15L * 1024 * 1024
+
     private val DROPPED = setOf("content-encoding", "content-length", "transfer-encoding", "set-cookie", "connection")
 
     private fun html(code: Int, reason: String, body: String) =

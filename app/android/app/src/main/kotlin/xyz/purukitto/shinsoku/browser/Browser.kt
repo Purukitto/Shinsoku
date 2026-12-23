@@ -41,8 +41,12 @@ object Browser {
 
     /** For work that mustn't hold up the main thread: filter lists, style sheets, DNS checks. */
     val work = Executors.newFixedThreadPool(2)
+    private val pictures = Executors.newFixedThreadPool(4)
 
     val tabs = LinkedHashMap<String, Tab>()
+
+    /** The gallery on screen, if any. */
+    var viewer: Viewer? = null
 
     /** The window the browser shows in, when there is one. */
     var activity: Activity? = null
@@ -86,6 +90,7 @@ object Browser {
             }
         }
         engine.platformViewsController.registry.registerViewFactory("shinsoku/web", WebFactory)
+        engine.platformViewsController.registry.registerViewFactory("shinsoku/viewer", ViewerFactory)
     }
 
     fun attach(activity: Activity) {
@@ -147,6 +152,21 @@ object Browser {
             "pickStop" -> { tab?.web?.evaluateJavascript(PageScripts.STOP, null); result.success(null) }
             "fill" -> { tab?.fill(call.argument<String>("user") ?: ""); result.success(null) }
             "media" -> result.success(tab?.mediaList() ?: emptyList<Any>())
+            "viewerPause" -> {
+                viewer?.pause()
+                result.success(null)
+            }
+            // a thumbnail, fetched as the tab would: its cookies, page and DNS
+            "picture" -> {
+                val url = call.argument<String>("url")!!
+                val cookies = tab?.cookies ?: CookieManager.getInstance()
+                val agent = tab?.web?.settings?.userAgentString
+                val page = tab?.web?.url?.takeIf { it.startsWith("http") }
+                pictures.execute {
+                    val bytes = runCatching { SecureDns.bytes(url, cookies, agent, page) }.getOrNull()
+                    onMain { result.success(bytes) }
+                }
+            }
             "requestHeaders" -> {
                 val url = call.argument<String>("url")!!
                 result.success(

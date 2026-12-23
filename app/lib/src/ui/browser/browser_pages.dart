@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/browser.dart';
-import '../../models/download_item.dart' show FileType;
 import '../../models/format.dart';
 import '../../providers/browser_provider.dart';
 import '../../services/browser_service.dart';
@@ -14,7 +13,6 @@ import '../../services/storage_service.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
 import '../widgets/action_sheet.dart';
-import '../widgets/ext_chip.dart';
 import '../widgets/list_tools.dart';
 import '../widgets/s_btn.dart';
 import '../widgets/s_menu.dart';
@@ -24,100 +22,6 @@ import '../widgets/settings_parts.dart';
 import 'start_page.dart';
 
 // ── sheets ────────────────────────────────────────────────────────────────
-
-/// The video and audio the current page played or asked for, to download.
-Future<void> showMediaSheet(BuildContext context, WidgetRef ref) => showModalBottomSheet<void>(
-  context: context,
-  backgroundColor: context.colors.bg1,
-  showDragHandle: true,
-  isScrollControlled: true,
-  builder: (sheet) => Consumer(
-    builder: (sheet, ref, _) {
-      final c = sheet.colors;
-      final media = ref.watch(
-        browserProvider.select((s) => s.tab?.media ?? const <SpottedMedia>[]),
-      );
-      final b = ref.read(browserProvider.notifier);
-      return SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.7),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-                child: Text('On this page', style: c.text.head(size: 17)),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Text(
-                  'What the page played or asked for. A stream is saved as one video file.',
-                  style: c.text.uiSm(color: c.low),
-                ),
-              ),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final m in media)
-                      Container(
-                        padding: const EdgeInsets.fromLTRB(20, 10, 16, 10),
-                        decoration: BoxDecoration(
-                          border: Border(top: BorderSide(color: c.line)),
-                        ),
-                        child: Row(
-                          children: [
-                            ExtChip(
-                              name: m.stream ? 'stream.m3u8' : m.name,
-                              type: m.kind == 'audio' ? FileType.audio : FileType.video,
-                              size: 36,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    m.name,
-                                    style: c.text.uiBase(),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${m.kindLabel} · ${hostOf(m.url)}',
-                                    style: c.text.uiSm(color: c.low),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            SBtn(
-                              size: BtnSize.sm,
-                              icon: Icons.download_rounded,
-                              onPressed: () {
-                                Navigator.pop(sheet);
-                                b.downloadMedia(m);
-                              },
-                              child: const Text('Download'),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
-      );
-    },
-  ),
-);
 
 /// The open tabs: switch, close, or open another.
 Future<void> showTabsSheet(BuildContext context, WidgetRef ref) => showModalBottomSheet<void>(

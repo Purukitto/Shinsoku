@@ -100,11 +100,13 @@ single column as the desktop pane. Menus on a phone are sheets from the bottom
 
 **The browser (Android).** Its tab trades the header for an address bar (the search
 pill's shape), a 2 px accent line while a page loads, the page, and a bar of tools
-along the bottom: back, forward, the page's video (in the accent when there is some to
+along the bottom: back, forward, the page's media (in the accent when there is some to
 take), the tabs with their count, and the menu. What the page asks about (save a
 password, a pop-up blocked, hiding an element, a new link awaited) takes one panel
 over the page's bottom edge, one thing at a time, its main button the primary one.
 Its settings are pages of their own built from the same cards and rows as Settings.
+The gallery is black in either theme, as what it shows brings its own colours, with one
+bar above (which one this is) and one below (its name, and Download).
 
 ## Building blocks
 

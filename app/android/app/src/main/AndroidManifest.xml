@@ -8,8 +8,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- usesCleartextTraffic: the built-in browser opens http:// pages too,
+         marked as not secure in its address bar. -->
     <application
         android:label="Shinsoku"
+        android:usesCleartextTraffic="true"
         android:name=".ShinsokuApplication"
         android:icon="@mipmap/ic_launcher">
         <activity

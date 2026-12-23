@@ -114,6 +114,32 @@ document.body.style.maxWidth = 'none';
     });
   });
 
+  test('pictures and posters come with their sizes', () {
+    final pic = SpottedMedia.fromMap({
+      'url': 'https://img.x/a/photo.jpg',
+      'kind': 'image',
+      'w': 1920,
+      'h': 1080,
+    });
+    expect(pic.image, isTrue);
+    expect(pic.thumb, pic.url);
+    expect(pic.size, '1920 × 1080');
+    expect(pic.kindLabel, 'Picture');
+    final clip = SpottedMedia.fromMap({
+      'url': 'https://v.x/c.mp4',
+      'kind': 'video',
+      'poster': 'https://v.x/c.jpg',
+    });
+    expect(clip.thumb, 'https://v.x/c.jpg');
+    expect(clip.size, isNull);
+    expect(clip.toMap(), {
+      'url': 'https://v.x/c.mp4',
+      'kind': 'video',
+      'poster': 'https://v.x/c.jpg',
+    });
+    expect(const SpottedMedia(url: 'https://x/%E0%A4', kind: 'image').name, '%E0%A4');
+  });
+
   test('spotted media are named by their file', () {
     const m = SpottedMedia(url: 'https://cdn.x/v/My%20clip.mp4?t=1', kind: 'video');
     expect(m.name, 'My clip.mp4');
@@ -245,6 +271,42 @@ document.body.style.maxWidth = 'none';
         ('User-Agent', 'Mozilla'),
       ]);
       expect(got.single.stream, isFalse);
+      await sub.cancel();
+    });
+
+    test('every picture goes as one batch, with the page as referrer', () async {
+      await b().start();
+      await event({'type': 'state', 'tab': s().current, 'url': 'https://pics.example/gallery'});
+      final got = <BrowserDownload>[];
+      final sub = b().downloads.listen(got.add);
+      await b().downloadAll(const [
+        SpottedMedia(url: 'https://cdn.example/1.jpg', kind: 'image'),
+        SpottedMedia(url: 'https://cdn.example/2.jpg', kind: 'image'),
+      ]);
+      await Future<void>.delayed(Duration.zero);
+      expect(got.single.urls, ['https://cdn.example/1.jpg', 'https://cdn.example/2.jpg']);
+      expect(got.single.headers, [
+        ('Cookie', 'a=1'),
+        ('Referer', 'https://pics.example/gallery'),
+        ('User-Agent', 'UA'),
+      ]);
+      // one site's cookie never goes to another
+      await b().downloadAll(const [
+        SpottedMedia(url: 'https://cdn.example/1.jpg', kind: 'image'),
+        SpottedMedia(url: 'https://other.example/2.jpg', kind: 'image'),
+      ]);
+      await Future<void>.delayed(Duration.zero);
+      expect(got.last.headers.map((h) => h.$1), ['Referer', 'User-Agent']);
+      await sub.cancel();
+    });
+
+    test('the gallery says which item is on screen', () async {
+      await b().start();
+      final at = <int>[];
+      final sub = b().viewerAt.listen(at.add);
+      await event({'type': 'viewer', 'at': 3});
+      await Future<void>.delayed(Duration.zero);
+      expect(at, [3]);
       await sub.cancel();
     });
 

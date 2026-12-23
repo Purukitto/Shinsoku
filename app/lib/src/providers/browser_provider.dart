@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,9 +16,13 @@ class BrowserDownload {
     this.name,
     this.headers = const [],
     this.stream = false,
+    this.urls = const [],
   });
 
   final String url;
+
+  /// Several at once, added as a batch; empty for one.
+  final List<String> urls;
   final String? name;
   final List<(String, String)> headers;
 
@@ -221,6 +226,10 @@ class BrowserNotifier extends Notifier<BrowserState> {
   final _downloads = StreamController<BrowserDownload>.broadcast();
   final _presses = StreamController<PagePress>.broadcast();
   final _shows = StreamController<void>.broadcast();
+  final _viewerAt = StreamController<int>.broadcast();
+
+  /// Which item the gallery has on screen, as it's swiped.
+  Stream<int> get viewerAt => _viewerAt.stream;
   Future<void>? _starting;
 
   /// Asks for the browser to be shown.
@@ -807,14 +816,12 @@ class BrowserNotifier extends Notifier<BrowserState> {
           tab!,
           (t) => t.copyWith(
             media: [
-              for (final m in (e['items'] as List? ?? const []))
-                SpottedMedia(
-                  url: (m as Map)['url'] as String,
-                  kind: m['kind'] as String? ?? 'video',
-                ),
+              for (final m in (e['items'] as List? ?? const [])) SpottedMedia.fromMap(m as Map),
             ],
           ),
         );
+      case 'viewer':
+        _viewerAt.add(e['at'] as int? ?? 0);
       case 'logins':
         _patch(
           tab!,
@@ -913,6 +920,41 @@ class BrowserNotifier extends Notifier<BrowserState> {
     // a tab opened just to download (target=_blank) has nothing to show
     final t = state.tabs.where((x) => x.id == tab).firstOrNull;
     if (e['blank'] == true && t != null && !t.back && state.tabs.length > 1) closeTab(t.id);
+  }
+
+  /// Stops what the gallery plays, as when the app leaves the screen.
+  void pauseViewer() => BrowserChannel.call('viewerPause');
+
+  /// A picture on the current page, fetched as the page fetched it; null when
+  /// it can't be.
+  Future<Uint8List?> picture(String url) =>
+      BrowserChannel.call<Uint8List>('picture', {'id': _id, 'url': url});
+
+  /// Downloads [media] all at once, with the page as their referrer and the
+  /// browser's name: no dialog, as a batch. One set of headers goes to all of
+  /// them, so the cookie is sent only when they are all on one site.
+  Future<void> downloadAll(List<SpottedMedia> media) async {
+    if (media.isEmpty) return;
+    final page = state.tab?.url ?? '';
+    final h = await BrowserChannel.call<Map<Object?, Object?>>('requestHeaders', {
+      'id': _id,
+      'url': media.first.url,
+    });
+    final ua = h?['userAgent'] as String? ?? '';
+    final cookie = h?['cookie'] as String? ?? '';
+    final site = Uri.tryParse(media.first.url)?.origin;
+    final oneSite = media.every((m) => Uri.tryParse(m.url)?.origin == site);
+    _downloads.add(
+      BrowserDownload(
+        url: media.first.url,
+        urls: [for (final m in media) m.url],
+        headers: [
+          if (oneSite && cookie.isNotEmpty) ('Cookie', cookie),
+          if (page.startsWith('http')) ('Referer', page),
+          if (ua.isNotEmpty) ('User-Agent', ua),
+        ],
+      ),
+    );
   }
 
   /// Hands [media] the page played to the Add dialog.

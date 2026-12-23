@@ -280,8 +280,10 @@ options. Full instructions are in [extension/README.md](extension/README.md).
 The **Browser** tab is a web browser built on Android's WebView, there because on a
 phone the browser is where downloads are found. A download a page starts opens the Add
 dialog with the page's cookie, address and browser name, so links behind a login work.
-Video, audio and HLS streams a page plays are counted on the film button; tap it to
-download one. A long press on a link or image downloads it.
+The media button counts the videos, audio, HLS streams and pictures on a page. Tap it for
+a list with a picture of each, tap one to see it full screen before downloading it, or
+open **Gallery** to swipe through all of them. **Download all** takes every picture at
+once. A long press on a link or image downloads it.
 
 - Tabs, private tabs, bookmarks and history. Private tabs keep nothing in history, and
   their cookies and site data go when the last one closes (on a WebView too old for

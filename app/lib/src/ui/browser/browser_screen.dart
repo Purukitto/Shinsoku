@@ -15,6 +15,7 @@ import '../widgets/action_sheet.dart';
 import '../widgets/s_btn.dart';
 import 'browser_banners.dart';
 import 'browser_pages.dart';
+import 'media_sheet.dart';
 import 'start_page.dart';
 
 /// The built-in browser (Android): an address bar, the page, and a bar of
@@ -385,9 +386,11 @@ class _ToolBar extends ConsumerWidget {
             onPressed: s.forward ? b.forward : null,
           ),
           _CountButton(
-            icon: Icons.movie_outlined,
+            icon: Icons.perm_media_outlined,
             count: s.media,
-            tooltip: s.media == 0 ? 'No video on this page' : 'Video on this page',
+            tooltip: s.media == 0
+                ? 'No video or pictures on this page'
+                : 'Video and pictures on this page',
             // the one place colour says "something here to take"
             tint: s.media > 0 ? c.accent : null,
             onPressed: s.media == 0 ? null : () => showMediaSheet(context, ref),

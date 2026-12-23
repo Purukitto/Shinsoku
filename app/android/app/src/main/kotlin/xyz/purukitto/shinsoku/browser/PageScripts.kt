@@ -68,28 +68,71 @@ object PageScripts {
 """
 
     /**
-     * Finds the video and audio a page plays (its own files, not `blob:`
-     * streams, which the requests show instead) and sends their addresses,
-     * again whenever something starts playing.
+     * Finds the video, audio and pictures on a page and sends their addresses,
+     * in page order: a video's poster to preview it by, a picture's size so
+     * icons and spacers are left out, and the largest picture a `srcset`
+     * offers. Looks again as the page changes and scrolls (feeds load more as
+     * they go), at most once a second. `blob:` streams don't show here; the
+     * requests show their playlists instead, and the page's own picture
+     * (`og:image`) stands in for their poster.
      */
     const val MEDIA = """
 (function(){
   if (window.__shinsokuMedia || !window.shinsokuBridge) return; window.__shinsokuMedia = 1;
   const sent = new Set();
+  const web = u => typeof u === 'string' && /^https?:/.test(u);
+  const abs = u => { try { return new URL(u, location.href).href; } catch (e) { return ''; } };
+  // the largest picture a srcset offers, with its real size: the element's own
+  // is scaled to the screen. No width given ("2x") leaves the size unknown.
+  const largest = (set, img) => {
+    let best = '', bw = 0, real = false;
+    (set || '').split(',').forEach(part => {
+      const [u, d] = part.trim().split(/\s+/);
+      const w = parseFloat(d) || 1;
+      if (u && w >= bw) { best = u; bw = w; real = /w$/.test(d || ''); }
+    });
+    if (!best) return null;
+    const h = real && img.naturalWidth ? Math.round(bw * img.naturalHeight / img.naturalWidth) : 0;
+    return {url: abs(best), kind: 'image', w: h ? bw : 0, h};
+  };
+  const meta = () => {
+    const m = document.querySelector('meta[property="og:image"],meta[name="twitter:image"]');
+    return m ? abs(m.content) : '';
+  };
   const scan = () => {
     const items = [];
-    document.querySelectorAll('video, audio, video source, audio source').forEach(el => {
-      const src = el.currentSrc || el.src;
-      if (!src || !/^https?:/.test(src) || sent.has(src)) return;
-      sent.add(src);
-      const v = el.closest('video');
-      items.push({url: src, kind: v ? 'video' : 'audio', title: document.title});
+    const add = o => { if (web(o.url) && !sent.has(o.url)) { sent.add(o.url); items.push(o); } };
+    document.querySelectorAll('video, audio, img, picture source').forEach(el => {
+      const tag = el.tagName;
+      if (tag === 'VIDEO' || tag === 'AUDIO') {
+        const kind = tag === 'VIDEO' ? 'video' : 'audio';
+        const poster = el.poster ? abs(el.poster) : '';
+        const srcs = [el.currentSrc || el.src, ...[...el.querySelectorAll('source')].map(s => s.src)];
+        srcs.forEach(u => add({url: u, kind, poster, w: el.videoWidth || 0, h: el.videoHeight || 0}));
+      } else if (tag === 'IMG') {
+        const w = el.naturalWidth || el.width, h = el.naturalHeight || el.height;
+        // icons, avatars and tracking pixels aren't what anyone came for
+        if (!el.complete || w < 160 || h < 160) return;
+        add(largest(el.srcset, el) || {url: el.currentSrc || el.src, kind: 'image', w, h});
+      } else if (el.parentElement && el.parentElement.querySelector('img')) {
+        const img = el.parentElement.querySelector('img');
+        const best = largest(el.srcset, img);
+        if (best && img.complete && (img.naturalWidth || 0) >= 160) add(best);
+      }
     });
-    if (items.length) { try { shinsokuBridge.postMessage(JSON.stringify({k: 'media', items})); } catch (e) {} }
+    if (items.length) {
+      try { shinsokuBridge.postMessage(JSON.stringify({k: 'media', items, page: meta()})); } catch (e) {}
+    }
   };
-  scan();
+  let queued = false;
+  const soon = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; scan(); }, 1000); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan, {once: true}); else scan();
+  window.addEventListener('load', scan, {once: true});
   document.addEventListener('play', scan, true);
-  document.addEventListener('loadedmetadata', scan, true);
+  document.addEventListener('loadedmetadata', soon, true);
+  document.addEventListener('load', soon, true);
+  window.addEventListener('scroll', soon, {passive: true});
+  new MutationObserver(soon).observe(document.documentElement, {childList: true, subtree: true});
 })();
 """
 

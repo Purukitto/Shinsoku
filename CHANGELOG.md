@@ -11,6 +11,23 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- **See it before you download it (Android browser).** The media button lists what the
+  page has with a picture of each; tap one to open it full screen, playing a video or a
+  stream.
+- **Pictures (Android browser).** The pictures on a page have a section of their own
+  beside the videos, with their sizes, and **Download all** takes every one. Icons and
+  other small pictures are left out, and the largest version a page offers is used.
+- **Gallery (Android browser).** **Gallery** opens everything on the page as a feed, one
+  to a screen: swipe up for the next, and **Download** takes the one you're looking at.
+  Scroll the page first to load more of it.
+
+### Fixed
+
+- The Android browser opens `http://` pages. Android blocked them all before.
+- One stream no longer shows several times, once for each quality it comes in.
+
 ## [0.9.0] - 2026-12-19
 
 ### Added
