@@ -12,9 +12,12 @@ import '../../providers/browser_provider.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
 import '../widgets/action_sheet.dart';
+import '../widgets/messages.dart';
 import '../widgets/s_btn.dart';
+import 'auth_dialog.dart';
 import 'browser_banners.dart';
 import 'browser_pages.dart';
+import 'failed_page.dart';
 import 'media_sheet.dart';
 import 'start_page.dart';
 
@@ -33,6 +36,8 @@ class BrowserScreen extends ConsumerStatefulWidget {
 
 class _BrowserScreenState extends ConsumerState<BrowserScreen> {
   StreamSubscription<PagePress>? _presses;
+  StreamSubscription<AuthAsk>? _asks;
+  final _address = FocusNode();
 
   @override
   void initState() {
@@ -40,11 +45,16 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     final b = ref.read(browserProvider.notifier);
     b.start();
     _presses = b.presses.listen(_onPress);
+    _asks = b.asks.listen((ask) {
+      if (mounted) showAuthDialog(context, _b, ask);
+    });
   }
 
   @override
   void dispose() {
     _presses?.cancel();
+    _asks?.cancel();
+    _address.dispose();
     super.dispose();
   }
 
@@ -78,27 +88,28 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
     );
     switch (picked) {
       case 'tab':
-        _b.newTab(url: link!, incognito: incognito);
+        _b.newTab(url: link!, incognito: incognito, opener: p.tab);
       case 'private':
-        _b.newTab(url: link!, incognito: true);
+        _b.newTab(url: link!, incognito: true, opener: p.tab);
       case 'download':
         _b.downloadLink(link!);
       case 'copy':
         await Clipboard.setData(ClipboardData(text: link!));
+        if (mounted) say(context, 'Link copied');
       case 'image':
         _b.downloadLink(image!);
       case 'imageTab':
-        _b.newTab(url: image!, incognito: incognito);
+        _b.newTab(url: image!, incognito: incognito, opener: p.tab);
     }
   }
 
   /// Back closes what's open over the page, then goes back in it.
   void _back() {
     final s = ref.read(browserProvider);
+    if (_address.hasFocus) return _address.unfocus();
     if (s.picking) return _b.cancelPicking();
     if (s.finding) return _b.stopFind();
-    if (s.tab?.back ?? false) return _b.back();
-    widget.onLeave();
+    if (!_b.back()) widget.onLeave();
   }
 
   @override
@@ -115,18 +126,22 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
         color: c.bg0,
         child: Column(
           children: [
-            AddressBar(tab: tab),
+            AddressBar(tab: tab, focus: _address),
             _LoadLine(tab: tab),
             Expanded(
               child: Stack(
                 children: [
                   Positioned.fill(
-                    child: tab == null
+                    child: tab == null || tab.asleep
                         ? const SizedBox.shrink()
                         : tab.url.isEmpty
                         ? StartPage(incognito: tab.incognito)
                         : _PageView(key: ValueKey(tab.id), tab: tab.id),
                   ),
+                  if (tab?.failed case final failed?)
+                    Positioned.fill(
+                      child: FailedPage(url: failed.url, kind: failed.kind, onRetry: _b.reload),
+                    ),
                   const Positioned(left: 0, right: 0, bottom: 0, child: BrowserBanner()),
                 ],
               ),
@@ -140,9 +155,10 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
 
 /// The address, or what's being typed in its place, and reload or stop.
 class AddressBar extends ConsumerStatefulWidget {
-  const AddressBar({super.key, required this.tab});
+  const AddressBar({super.key, required this.tab, required this.focus});
 
   final BrowserTab? tab;
+  final FocusNode focus;
 
   @override
   ConsumerState<AddressBar> createState() => _AddressBarState();
@@ -150,33 +166,43 @@ class AddressBar extends ConsumerStatefulWidget {
 
 class _AddressBarState extends ConsumerState<AddressBar> {
   final _ctrl = TextEditingController();
-  final _focus = FocusNode();
+  FocusNode get _focus => widget.focus;
 
   @override
   void initState() {
     super.initState();
     _ctrl.text = widget.tab?.url ?? '';
-    _focus.addListener(() {
-      if (_focus.hasFocus) {
-        _ctrl.selection = TextSelection(baseOffset: 0, extentOffset: _ctrl.text.length);
-      } else {
-        _ctrl.text = widget.tab?.url ?? '';
-      }
-      setState(() {});
-    });
+    _focus.addListener(_onFocus);
+    _ctrl.addListener(_redraw);
+  }
+
+  void _redraw() => setState(() {});
+
+  void _onFocus() {
+    if (_focus.hasFocus) {
+      _ctrl.selection = TextSelection(baseOffset: 0, extentOffset: _ctrl.text.length);
+    } else {
+      _ctrl.text = widget.tab?.url ?? '';
+    }
+    setState(() {});
   }
 
   @override
   void didUpdateWidget(AddressBar old) {
     super.didUpdateWidget(old);
     final url = widget.tab?.url ?? '';
-    if (!_focus.hasFocus && _ctrl.text != url) _ctrl.text = url;
+    if (!_focus.hasFocus && _ctrl.text != url) {
+      // while building, which a listener may not redraw in
+      _ctrl.removeListener(_redraw);
+      _ctrl.text = url;
+      _ctrl.addListener(_redraw);
+    }
   }
 
   @override
   void dispose() {
+    _focus.removeListener(_onFocus);
     _ctrl.dispose();
-    _focus.dispose();
     super.dispose();
   }
 
@@ -188,6 +214,7 @@ class _AddressBarState extends ConsumerState<AddressBar> {
     final url = tab?.url ?? '';
     final secure = url.startsWith('https://');
     final editing = _focus.hasFocus;
+    final private = tab?.incognito ?? false;
     return Container(
       height: 56,
       padding: const EdgeInsets.only(left: 12, right: 6),
@@ -198,8 +225,8 @@ class _AddressBarState extends ConsumerState<AddressBar> {
         children: [
           Expanded(
             child: Container(
-              height: 40,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              height: 46,
+              padding: const EdgeInsets.only(left: 12),
               decoration: BoxDecoration(
                 color: c.input,
                 borderRadius: BorderRadius.circular(999),
@@ -207,7 +234,7 @@ class _AddressBarState extends ConsumerState<AddressBar> {
               ),
               child: Row(
                 children: [
-                  if (tab?.incognito ?? false) ...[
+                  if (private) ...[
                     Icon(Icons.visibility_off_outlined, size: 15, color: c.soft),
                     const SizedBox(width: 6),
                   ],
@@ -222,33 +249,55 @@ class _AddressBarState extends ConsumerState<AddressBar> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: TextField(
-                      controller: _ctrl,
-                      focusNode: _focus,
-                      style: c.text.uiBase(color: c.hi),
-                      keyboardType: TextInputType.url,
-                      textInputAction: TextInputAction.go,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      maxLines: 1,
-                      decoration: InputDecoration(
-                        hintText: 'Search or type an address',
-                        hintStyle: c.text.uiBase(color: c.low),
-                        border: InputBorder.none,
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                      onSubmitted: (text) {
-                        b.go(text);
-                        _focus.unfocus();
-                      },
+                    child: Stack(
+                      alignment: Alignment.centerLeft,
+                      children: [
+                        TextField(
+                          controller: _ctrl,
+                          focusNode: _focus,
+                          style: c.text.uiBase(
+                            color: editing || url.isEmpty ? c.hi : Colors.transparent,
+                          ),
+                          keyboardType: TextInputType.url,
+                          textInputAction: TextInputAction.go,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          // the keyboard doesn't learn what's typed in private
+                          enableIMEPersonalizedLearning: !private,
+                          maxLines: 1,
+                          decoration: InputDecoration(
+                            hintText: 'Search or type an address',
+                            hintStyle: c.text.uiBase(color: c.low),
+                            border: InputBorder.none,
+                            isDense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                          onSubmitted: (text) {
+                            b.go(text);
+                            _focus.unfocus();
+                          },
+                        ),
+                        if (!editing && url.isNotEmpty)
+                          IgnorePointer(child: ExcludeSemantics(child: _ShownAddress(url))),
+                      ],
                     ),
                   ),
                   if (editing && _ctrl.text.isNotEmpty)
-                    GestureDetector(
-                      onTap: () => _ctrl.clear(),
-                      child: Icon(Icons.close_rounded, size: 16, color: c.low),
-                    ),
+                    Semantics(
+                      button: true,
+                      label: 'Clear',
+                      child: GestureDetector(
+                        onTap: _ctrl.clear,
+                        behavior: HitTestBehavior.opaque,
+                        child: SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Icon(Icons.close_rounded, size: 16, color: c.mid),
+                        ),
+                      ),
+                    )
+                  else
+                    const SizedBox(width: 12),
                 ],
               ),
             ),
@@ -272,6 +321,62 @@ class _AddressBarState extends ConsumerState<AddressBar> {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// An address at rest: whose site it is first, then the rest of it dimmer. A
+/// long name gives up its front, as the end is what says whose it is.
+class _ShownAddress extends StatelessWidget {
+  const _ShownAddress(this.url);
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final u = Uri.tryParse(url);
+    // whole, as it's drawn, so what's measured is what shows
+    final style = DefaultTextStyle.of(context).style.merge(c.text.uiBase(color: c.hi));
+    if (u == null || u.host.isEmpty) {
+      return Text(url, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
+    }
+    final port = u.hasPort ? ':${u.port}' : '';
+    final after = url.indexOf('/', url.indexOf('://') + 3);
+    final rest = after < 0 || after == url.length - 1 ? '' : url.substring(after);
+    final scaler = MediaQuery.textScalerOf(context);
+    return LayoutBuilder(
+      builder: (context, box) {
+        bool fits(String text) {
+          final p = TextPainter(
+            text: TextSpan(text: text, style: style),
+            textDirection: TextDirection.ltr,
+            textScaler: scaler,
+            maxLines: 1,
+          )..layout();
+          final ok = p.width <= box.maxWidth;
+          p.dispose();
+          return ok;
+        }
+
+        return Text.rich(
+          TextSpan(
+            children: [
+              // leaving room for the … that ends the rest
+              TextSpan(
+                text: shownHost('${hostOf(url)}$port', (t) => fits(rest.isEmpty ? t : '$t…')),
+              ),
+              TextSpan(
+                text: rest,
+                style: TextStyle(color: c.low),
+              ),
+            ],
+          ),
+          style: style,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
+      },
     );
   }
 }
@@ -356,7 +461,7 @@ class BrowserToolBar extends ConsumerWidget {
     final s = ref.watch(
       browserProvider.select(
         (s) => (
-          back: s.tab?.back ?? false,
+          back: s.canGoBack,
           forward: s.tab?.forward ?? false,
           media: s.tab?.media.length ?? 0,
           tabs: s.tabs.length,

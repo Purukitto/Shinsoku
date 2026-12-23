@@ -61,14 +61,14 @@ class Viewer(
 
             // the same DNS as the tabs
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                tab?.let { SecureDns.fetch(request, it.cookies) }
+                tab?.let { SecureDns.fetch(request, it.cookies, it.authorization(request.url.toString())) }
         }
     }
 
     init {
         Browser.viewer = this
         // the page's own video would play on underneath
-        tab?.web?.evaluateJavascript(PAUSE, null)
+        tab?.web?.evaluateJavascript(PageScripts.PAUSE, null)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(web, "shinsokuViewer", setOf("*")) { _, message, _, _, _ ->
                 val at = message.data?.let { runCatching { JSONObject(it).optInt("at", -1) }.getOrNull() } ?: -1
@@ -88,7 +88,7 @@ class Viewer(
     }
 
     /** The app went to the background. */
-    fun pause() = web.evaluateJavascript(PAUSE, null)
+    fun pause() = web.evaluateJavascript(PageScripts.PAUSE, null)
 
     override fun getView(): View = web
 
@@ -158,8 +158,4 @@ const seen = new IntersectionObserver(es => es.forEach(e => {
 window.go = i => { const s = feed.children[i]; if (!s) return; make(i); s.scrollIntoView({behavior: 'instant'}); show(i); };
 go($start);
 </script>"""
-
-    private companion object {
-        const val PAUSE = "document.querySelectorAll('video,audio').forEach(v => v.pause())"
-    }
 }

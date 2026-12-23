@@ -2,11 +2,16 @@ package xyz.purukitto.shinsoku.browser
 
 import android.app.Activity
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -16,6 +21,8 @@ import android.webkit.ValueCallback
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.widget.FrameLayout
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
 import io.flutter.embedding.engine.FlutterEngine
@@ -105,6 +112,20 @@ object Browser {
         for (t in tabs.values) t.context.baseContext = app
     }
 
+    /** The app left the screen, or came back to it: the page on show rests with it. */
+    fun visible(on: Boolean) {
+        for (t in tabs.values) if (t.web.parent != null) if (on) t.wake() else t.rest()
+    }
+
+    fun online() = app.getSystemService(ConnectivityManager::class.java).activeNetwork != null
+
+    /** Copies a password, which Android then leaves out of its clipboard preview. */
+    private fun copySecret(text: String) {
+        val clip = ClipData.newPlainText("", text)
+        clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+    }
+
     /** Tells Dart: [type] with [fields]. */
     fun send(type: String, fields: Map<String, Any?>) {
         main.post { channel.invokeMethod("event", fields + ("type" to type)) }
@@ -128,7 +149,7 @@ object Browser {
                 if (!tabs.containsKey(id)) {
                     tabs[id] = Tab(id, call.argument<Boolean>("incognito") == true, call.argument<Boolean>("desktop") == true)
                 }
-                call.argument<String>("url")?.takeIf { it.isNotEmpty() }?.let { tabs[id]!!.web.loadUrl(it) }
+                call.argument<String>("url")?.takeIf { it.isNotEmpty() }?.let { tabs[id]!!.load(it) }
                 result.success(null)
             }
             "close" -> {
@@ -136,12 +157,12 @@ object Browser {
                 result.success(null)
             }
             "load" -> {
-                tab?.web?.loadUrl(call.argument<String>("url")!!)
+                tab?.load(call.argument<String>("url")!!)
                 result.success(null)
             }
             "back" -> { tab?.web?.takeIf { it.canGoBack() }?.goBack(); result.success(null) }
             "forward" -> { tab?.web?.takeIf { it.canGoForward() }?.goForward(); result.success(null) }
-            "reload" -> { tab?.web?.reload(); result.success(null) }
+            "reload" -> { tab?.reload(); result.success(null) }
             "stop" -> { tab?.web?.stopLoading(); result.success(null) }
             "desktop" -> { tab?.setDesktop(call.argument<Boolean>("on") == true); result.success(null) }
             "find" -> { tab?.web?.findAllAsync(call.argument<String>("text") ?: ""); result.success(null) }
@@ -151,6 +172,16 @@ object Browser {
             "pickUp" -> { tab?.web?.evaluateJavascript(PageScripts.UP, null); result.success(null) }
             "pickStop" -> { tab?.web?.evaluateJavascript(PageScripts.STOP, null); result.success(null) }
             "fill" -> { tab?.fill(call.argument<String>("user") ?: ""); result.success(null) }
+            // the page a tab really has, under one that couldn't be opened
+            "where" -> result.success(tab?.under())
+            "authAnswer" -> {
+                tab?.answerAuth(call.argument("asked")!!, call.argument("user"), call.argument<String>("password") ?: "")
+                result.success(null)
+            }
+            "copySecret" -> {
+                copySecret(call.argument("text")!!)
+                result.success(null)
+            }
             "media" -> result.success(tab?.mediaList() ?: emptyList<Any>())
             "viewerPause" -> {
                 viewer?.pause()
@@ -173,6 +204,7 @@ object Browser {
                     mapOf(
                         "cookie" to (tab?.cookies ?: CookieManager.getInstance()).getCookie(url),
                         "userAgent" to tab?.web?.settings?.userAgentString,
+                        "authorization" to tab?.authorization(url),
                     ),
                 )
             }
@@ -271,6 +303,7 @@ object Browser {
 
     fun close(tab: Tab) {
         tabs.remove(tab.id)
+        tab.closed()
         (tab.web.parent as? ViewGroup)?.removeView(tab.web)
         tab.web.stopLoading()
         tab.web.destroy()
@@ -325,13 +358,24 @@ object Browser {
         }
         fullscreen = view
         fullscreenDone = done
+        // From Android 16 the back gesture no longer comes to onBackPressed;
+        // over everything Flutter registers, this closes the video first.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val back = OnBackInvokedCallback { leaveFullscreen() }
+            a.onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, back)
+            stopBack = { a.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back) }
+        }
     }
+
+    private var stopBack: (() -> Unit)? = null
 
     val inFullscreen get() = fullscreen != null
 
     fun leaveFullscreen() {
         val view = fullscreen ?: return
         fullscreen = null
+        stopBack?.invoke()
+        stopBack = null
         (view.parent as? ViewGroup)?.removeView(view)
         activity?.window?.insetsController?.show(WindowInsets.Type.systemBars())
         fullscreenDone?.invoke()
@@ -371,17 +415,22 @@ object WebFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     }
 }
 
-private class TabView(context: Context, tab: Tab?) : PlatformView {
+private class TabView(context: Context, private val tab: Tab?) : PlatformView {
     private val frame = FrameLayout(context)
 
     init {
         tab?.web?.let { web ->
             (web.parent as? ViewGroup)?.removeView(web)
             frame.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            tab.wake()
         }
     }
 
     override fun getView(): View = frame
 
-    override fun dispose() = frame.removeAllViews()
+    override fun dispose() {
+        // unless another view has taken the page already, or its tab is closed
+        if (tab != null && tab.web.parent === frame && Browser.tabs[tab.id] === tab) tab.rest()
+        frame.removeAllViews()
+    }
 }

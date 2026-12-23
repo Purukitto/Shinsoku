@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../platform.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
 
@@ -68,7 +69,7 @@ class VoltSlider extends StatelessWidget {
                   onTapDown: (d) => _setFromDx(context, d.localPosition.dx),
                   onHorizontalDragUpdate: (d) => _setFromDx(context, d.localPosition.dx),
                   child: SizedBox(
-                    height: 22,
+                    height: isTouch(context) ? touchTarget : 22,
                     child: Stack(
                       alignment: Alignment.center,
                       children: [

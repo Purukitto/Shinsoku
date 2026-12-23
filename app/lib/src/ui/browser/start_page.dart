@@ -6,6 +6,7 @@ import '../../models/format.dart';
 import '../../providers/browser_provider.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
+import '../widgets/s_btn.dart';
 
 /// A new tab: the bookmarks and the pages last visited. A private tab says
 /// what private means here instead of showing the history.
@@ -158,10 +159,11 @@ class PageLine extends StatelessWidget {
               Text(trailing!, style: c.text.uiSm(color: c.low)),
             ],
             if (onMore != null)
-              IconButton(
-                onPressed: onMore,
+              SIconBtn(
+                icon: Icons.more_horiz_rounded,
+                size: 44,
                 tooltip: 'More',
-                icon: Icon(Icons.more_horiz_rounded, size: 18, color: c.mid),
+                onPressed: onMore,
               ),
           ],
         ),

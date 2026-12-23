@@ -59,7 +59,10 @@ list items, menus and segmented controls; **12** for cards, dialogs and panels; 
 
 Sizes: desktop table rows 56 px (68 when the bar moves under the name), phone rows
 76, sidebar lines 34, the top bar 52, the status bar 30. Pages are padded 24 on
-desktop and 16 on a phone. Touch targets on a phone are at least 44 px.
+desktop and 16 on a phone. Touch targets on a phone are at least 44 px: the shared
+controls see to it (`isTouch`, `touchPad`), and may be drawn smaller than they answer.
+What holds text grows with it (`heightFor`, or a least height), as people read at up to
+twice the size.
 
 ## Layout
 
@@ -88,6 +91,7 @@ icons and a ⋯ menu.
 **Lists are tables**: sentence-case column names, every other row shaded, the
 selected row marked with a 2 px accent line on its left. As the table narrows it
 drops columns: speed and time left move under the name, then the progress bar does.
+In Completed the average speed goes first, then the checksum moves under the name.
 Rarely used actions go in the row's ⋯ menu, not in more buttons. Sorted by status,
 a list gets a `SectionHead` over each state (its name and count, the shading
 starting again under it); with one state in view there is none.
@@ -96,21 +100,31 @@ starting again under it); with one state in view there is none.
 there are; rows between hairlines; tabs along the bottom with a pill behind the
 current icon; one add button. A download opens as a page of its own, using the same
 single column as the desktop pane. Menus on a phone are sheets from the bottom
-(`showActionSheet`), one line an action.
+(`showActionSheet`), one line an action, with up to four tiles above for what's wanted
+most; all of a menu shows without scrolling.
 
 **The browser (Android).** Its tab trades the header for an address bar (the search
 pill's shape), a 2 px accent line while a page loads, the page, and a bar of tools
 along the bottom: back, forward, the page's media (in the accent when there is some to
 take), the tabs with their count, and the menu. What the page asks about (save a
 password, a pop-up blocked, hiding an element, a new link awaited) takes one panel
-over the page's bottom edge, one thing at a time, its main button the primary one.
+over the page's bottom edge, one thing at a time, its main button the primary one. It
+goes when the page does; waiting for a new link lasts, as a line above the others. A
+page that can't be opened has a page of ours in its place: what's wrong, and Try again.
+Back undoes the last step: it leaves the address bar, then the page, then a tab a link
+opened, and only then the browser.
 Its settings are pages of their own built from the same cards and rows as Settings.
 The gallery is black in either theme, as what it shows brings its own colours, with one
 bar above (which one this is) and one below (its name, and Download).
 
 **Messages** (snack bars) float over the page only: never over the sidebar, the status
 bar, the tabs or the browser's bar. Their action is a small filled button in `hi`; the
-accent isn't readable enough there in light mode.
+accent isn't readable enough there in light mode. `say` shows them.
+
+**Nothing is lost by accident.** What can be put back is done at once with **Undo** in
+its message (closing every tab, removing a list or a script); what can't be asks first
+(`askFirst`), as does leaving something typed and not saved. An action that shows
+nothing of its own, such as copying, says it was done.
 
 ## Building blocks
 
@@ -124,6 +138,8 @@ accent isn't readable enough there in light mode.
 | `ThroughputStrip` | Total speed and its line |
 | `SortButton`, `KindFilterButton`, `StateChips` | Ordering and narrowing a list |
 | `NoMatches` | In place of a list a search or filter left empty |
+| `EmptyNote` | In place of a list with nothing in it yet: what goes here, and how |
+| `say`, `askFirst`, `DialogPanel` | A message, with or without Undo; a question; the panel a small dialog sits on |
 | `showSMenu` | A menu under the control that opened it |
 | `SSearchInput`, `SSegmented`, `SToggle`, `VoltSlider` | Inputs |
 | `KeyCaps` | Keys in small outlined caps, after an action or a hint |

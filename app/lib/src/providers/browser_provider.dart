@@ -33,6 +33,10 @@ class BrowserDownload {
 /// A long press on a link or an image in a page.
 typedef PagePress = ({String tab, String? link, String? image});
 
+/// A site's own login box: whose it is, whether what's typed goes encrypted,
+/// and whether the last try was refused.
+typedef AuthAsk = ({String tab, String asked, String host, bool secure, bool again});
+
 /// Asking whether to save a sign-in the page just sent.
 typedef PasswordOffer = ({String tab, String offer, String origin, String user, bool update});
 
@@ -66,7 +70,6 @@ class BrowserState {
     this.picked,
     this.finding = false,
     this.found,
-    this.notice,
     this.relinking,
   });
 
@@ -121,14 +124,22 @@ class BrowserState {
   final bool finding;
   final ({int at, int count})? found;
 
-  /// Something to say about the current page, such as a certificate refused.
-  final String? notice;
-
   /// A download waiting for a new link from the browser, and why the last
   /// one caught was refused.
   final ({String id, String name, String? error})? relinking;
 
   BrowserTab? get tab => tabs.where((t) => t.id == current).firstOrNull;
+
+  /// The tab the current one was opened from, while it's still open.
+  BrowserTab? get opener {
+    final from = tab?.opener;
+    return from == null ? null : tabs.where((t) => t.id == from).firstOrNull;
+  }
+
+  /// Whether back has somewhere to go: in the page, out of one that was
+  /// refused, or to the tab this one was opened from.
+  bool get canGoBack =>
+      (tab?.back ?? false) || tab?.failed?.kind == 'certificate' || opener != null;
 
   String get dnsServer => switch (dnsMode) {
     DnsMode.off => '',
@@ -174,8 +185,6 @@ class BrowserState {
     bool? finding,
     ({int at, int count})? found,
     bool clearFound = false,
-    String? notice,
-    bool clearNotice = false,
     ({String id, String name, String? error})? relinking,
     bool clearRelinking = false,
   }) => BrowserState(
@@ -205,7 +214,6 @@ class BrowserState {
     picked: clearPicked ? null : picked ?? this.picked,
     finding: finding ?? this.finding,
     found: clearFound ? null : found ?? this.found,
-    notice: clearNotice ? null : notice ?? this.notice,
     relinking: clearRelinking ? null : relinking ?? this.relinking,
   );
 }
@@ -227,6 +235,10 @@ class BrowserNotifier extends Notifier<BrowserState> {
   final _presses = StreamController<PagePress>.broadcast();
   final _shows = StreamController<void>.broadcast();
   final _viewerAt = StreamController<int>.broadcast();
+  final _asks = StreamController<AuthAsk>.broadcast();
+
+  /// Login boxes sites put up, to answer with [answerAuth].
+  Stream<AuthAsk> get asks => _asks.stream;
 
   /// Which item the gallery has on screen, as it's swiped.
   Stream<int> get viewerAt => _viewerAt.stream;
@@ -256,6 +268,8 @@ class BrowserNotifier extends Notifier<BrowserState> {
   Future<void> start() => _starting ??= _start();
 
   Future<void> _start() async {
+    // called while the browser's screen is being built, when nothing may change
+    await null;
     state = state.copyWith(started: true);
     _sub = BrowserChannel.events.listen(_onEvent);
     final m = await _store.load();
@@ -271,12 +285,39 @@ class BrowserNotifier extends Notifier<BrowserState> {
     if (saved.isEmpty) {
       await newTab();
     } else {
-      for (final t in saved) {
-        await newTab(url: t['url'] as String? ?? '', desktop: t['desktop'] == true, select: false);
-      }
-      final at = (m['current'] as int? ?? 0).clamp(0, state.tabs.length - 1);
-      state = state.copyWith(current: state.tabs[at].id);
+      // only the one on show loads; the rest wait until they're looked at
+      final tabs = [
+        for (final t in saved)
+          BrowserTab(
+            id: _newId(),
+            url: t['url'] as String? ?? '',
+            title: t['title'] as String? ?? '',
+            desktop: t['desktop'] == true,
+            asleep: true,
+          ),
+      ];
+      final at = (m['current'] as int? ?? 0).clamp(0, tabs.length - 1);
+      state = state.copyWith(tabs: tabs, current: tabs[at].id);
+      await _wake();
     }
+  }
+
+  String _newId() => 't${DateTime.now().microsecondsSinceEpoch}-${_nextId++}';
+
+  final _waking = <String>{};
+
+  /// Loads the current tab's page, if it hasn't been since the app started.
+  Future<void> _wake() async {
+    final t = state.tab;
+    if (t == null || !t.asleep || !_waking.add(t.id)) return;
+    await BrowserChannel.call('open', {
+      'id': t.id,
+      'incognito': t.incognito,
+      'desktop': t.desktop,
+      'url': t.url,
+    });
+    _waking.remove(t.id);
+    _patch(t.id, (t) => t.copyWith(asleep: false, progress: t.url.isEmpty ? 100 : 0));
   }
 
   BrowserState _fromJson(Map<String, dynamic> m, List<Visit> history) {
@@ -350,7 +391,7 @@ class BrowserNotifier extends Notifier<BrowserState> {
       'bookmarks': s.bookmarks.map((b) => b.toJson()).toList(),
       // private tabs aren't kept
       'tabs': [
-        for (final t in open) {'url': t.url, 'desktop': t.desktop},
+        for (final t in open) {'url': t.url, 'title': t.title, 'desktop': t.desktop},
       ],
       'current': open.indexWhere((t) => t.id == s.current).clamp(0, open.length),
     };
@@ -475,13 +516,13 @@ class BrowserNotifier extends Notifier<BrowserState> {
     unawaited(updateLists());
   }
 
-  void addList(String name, String url) {
+  void addList(String name, String url, {bool on = true}) {
     final id = 'own-${DateTime.now().millisecondsSinceEpoch}';
     _set(
       state.copyWith(
         lists: [
           ...state.lists,
-          FilterList(id: id, name: name, url: url),
+          FilterList(id: id, name: name, url: url, on: on),
         ],
       ),
     );
@@ -520,9 +561,9 @@ class BrowserNotifier extends Notifier<BrowserState> {
     String url = '',
     bool incognito = false,
     bool desktop = false,
-    bool select = true,
+    String? opener,
   }) async {
-    final id = 't${DateTime.now().microsecondsSinceEpoch}-${_nextId++}';
+    final id = _newId();
     await BrowserChannel.call('open', {
       'id': id,
       'incognito': incognito,
@@ -538,49 +579,59 @@ class BrowserNotifier extends Notifier<BrowserState> {
           url: url,
           desktop: desktop,
           progress: url.isEmpty ? 100 : 0,
+          opener: opener,
         ),
       ],
-      current: select || state.current == null ? id : null,
-      clearOffer: select,
-      clearPopup: select,
-      clearNotice: select,
-      clearFound: select,
-      finding: select ? false : null,
     );
-    _save();
+    _show(id);
   }
 
-  void select(String id) {
-    if (id == state.current) return;
+  /// Puts tab [id] in front, without what the last one was asking about.
+  void _show(String id) {
     _stopPicking();
     state = state.copyWith(
       current: id,
       clearOffer: true,
       clearPopup: true,
-      clearNotice: true,
       clearFound: true,
       finding: false,
     );
     _save();
+    unawaited(_wake());
+  }
+
+  void select(String id) {
+    if (id != state.current) _show(id);
   }
 
   Future<void> closeTab(String id) async {
+    final from = id == state.current ? state.opener?.id : null;
     await BrowserChannel.call('close', {'id': id});
     final i = state.tabs.indexWhere((t) => t.id == id);
+    if (i < 0) return;
     final rest = state.tabs.where((t) => t.id != id).toList();
     if (rest.isEmpty) {
       state = state.copyWith(tabs: rest, current: '');
       await newTab();
       return;
     }
-    final current = state.current == id
-        ? rest[(i - 1).clamp(0, rest.length - 1)].id
-        : state.current;
-    state = state.copyWith(tabs: rest, current: current);
-    _save();
+    final current = state.current;
+    state = state.copyWith(tabs: rest);
+    if (current == id) {
+      _show(from ?? rest[(i - 1).clamp(0, rest.length - 1)].id);
+    } else {
+      _save();
+    }
   }
 
-  Future<void> closeAll({bool privateOnly = false}) async {
+  /// Closes every tab, or the private ones, and returns those that [reopen]
+  /// can bring back; private tabs leave nothing to bring back.
+  Future<List<BrowserTab>> closeAll({bool privateOnly = false}) async {
+    final closed = [
+      if (!privateOnly)
+        for (final t in state.tabs)
+          if (!t.incognito && t.url.isNotEmpty) t,
+    ];
     for (final t in [...state.tabs]) {
       if (privateOnly && !t.incognito) continue;
       await BrowserChannel.call('close', {'id': t.id});
@@ -592,9 +643,25 @@ class BrowserNotifier extends Notifier<BrowserState> {
     if (state.tabs.isEmpty) {
       await newTab();
     } else {
-      state = state.copyWith(current: state.tabs.last.id);
+      _show(state.tabs.last.id);
     }
-    _save();
+    return closed;
+  }
+
+  /// Opens [closed] again, as [closeAll] left them.
+  void reopen(List<BrowserTab> closed) {
+    if (closed.isEmpty) return;
+    final back = [
+      for (final t in closed)
+        BrowserTab(id: _newId(), url: t.url, title: t.title, desktop: t.desktop, asleep: true),
+    ];
+    // the empty tab opened in their place goes
+    final blank = state.tabs.where((t) => t.url.isEmpty).toList();
+    for (final t in blank) {
+      BrowserChannel.call('close', {'id': t.id});
+    }
+    state = state.copyWith(tabs: [...state.tabs.where((t) => t.url.isNotEmpty), ...back]);
+    _show(back.last.id);
   }
 
   String? get _id => state.current;
@@ -609,13 +676,43 @@ class BrowserNotifier extends Notifier<BrowserState> {
   void open(String url) {
     final id = _id;
     if (id == null) return;
-    _patch(id, (t) => t.copyWith(url: url, progress: 0));
+    _patch(id, (t) => t.copyWith(url: url, progress: 0, clearFailed: true));
+    _leftPage(id);
     BrowserChannel.call('load', {'id': id, 'url': url});
   }
 
-  void back() => BrowserChannel.call('back', {'id': _id});
+  /// Back in the page, out of one that was refused, or to the tab this one was
+  /// opened from, closing it. False when there is nowhere to go.
+  bool back() {
+    final t = state.tab;
+    if (t == null || !state.canGoBack) return false;
+    if (t.failed?.kind == 'certificate') {
+      _leaveRefused(t.id);
+    } else if (t.back) {
+      _patch(t.id, (t) => t.copyWith(clearFailed: true));
+      BrowserChannel.call('back', {'id': t.id});
+    } else {
+      closeTab(t.id);
+    }
+    return true;
+  }
+
+  /// A refused page never opened: what was there before is still under it.
+  Future<void> _leaveRefused(String id) async {
+    final under = await BrowserChannel.call<String>('where', {'id': id}) ?? '';
+    if (under.isEmpty && id == state.current && state.opener != null) return closeTab(id);
+    _patch(id, (t) => t.copyWith(url: under, progress: 100, clearFailed: true));
+  }
+
   void forward() => BrowserChannel.call('forward', {'id': _id});
-  void reload() => BrowserChannel.call('reload', {'id': _id});
+
+  void reload() {
+    final t = state.tab;
+    if (t == null) return;
+    if (t.failed case final failed?) return open(failed.url);
+    BrowserChannel.call('reload', {'id': t.id});
+  }
+
   void stop() => BrowserChannel.call('stop', {'id': _id});
 
   void setDesktop(bool on) => BrowserChannel.call('desktop', {'id': _id, 'on': on});
@@ -659,15 +756,17 @@ class BrowserNotifier extends Notifier<BrowserState> {
 
   void cancelPicking() => _stopPicking();
 
-  /// Hides the marked element on this site from now on.
-  void hidePicked() {
+  /// Hides the marked element on this site from now on. Returns what it hid,
+  /// for [unhide].
+  ({String host, String selector})? hidePicked() {
     final picked = state.picked;
     final host = hostOf(state.tab?.url ?? '');
     _stopPicking();
-    if (picked == null || host.isEmpty) return;
+    if (picked == null || host.isEmpty) return null;
     final rules = {...state.hiding};
     rules[host] = {...?rules[host], picked.selector}.toList();
     _set(state.copyWith(hiding: rules));
+    return (host: host, selector: picked.selector);
   }
 
   void unhide(String host, String selector) {
@@ -711,19 +810,31 @@ class BrowserNotifier extends Notifier<BrowserState> {
     if (p == null) return;
     final incognito = state.tabs.where((t) => t.id == p.tab).firstOrNull?.incognito ?? false;
     state = state.copyWith(clearPopup: true);
-    newTab(url: p.url, incognito: incognito);
+    newTab(url: p.url, incognito: incognito, opener: p.tab);
   }
 
-  void dismissNotice() => state = state.copyWith(clearNotice: true);
+  /// Answers a site's login box; without a [user], it's left unanswered.
+  void answerAuth(AuthAsk ask, {String? user, String password = ''}) => BrowserChannel.call(
+    'authAnswer',
+    {'id': ask.tab, 'asked': ask.asked, 'user': user, 'password': password},
+  );
 
   // ── bookmarks and history ────────────────────────────────────────────────
 
-  void toggleBookmark() {
+  /// Whether the current page is a bookmark now.
+  bool toggleBookmark() {
     final t = state.tab;
-    if (t == null || t.url.isEmpty) return;
+    if (t == null || t.url.isEmpty) return false;
     final marks = state.isBookmarked(t.url)
         ? state.bookmarks.where((b) => b.url != t.url).toList()
         : [Bookmark(url: t.url, title: t.shownTitle), ...state.bookmarks];
+    state = state.copyWith(bookmarks: marks);
+    _save();
+    return state.isBookmarked(t.url);
+  }
+
+  /// Puts back [marks], as they were before one was removed.
+  void restoreBookmarks(List<Bookmark> marks) {
     state = state.copyWith(bookmarks: marks);
     _save();
   }
@@ -790,17 +901,34 @@ class BrowserNotifier extends Notifier<BrowserState> {
     state = state.copyWith(tabs: [...state.tabs]..[i] = f(state.tabs[i]));
   }
 
+  /// Tab [id] went to another page: what the last one asked about goes with it.
+  /// An offer to save a password stays, as signing in is what left the page.
+  void _leftPage(String id) {
+    _patch(id, (t) => t.copyWith(clearLogins: true));
+    if (id != state.current) return;
+    _stopPicking();
+    state = state.copyWith(clearPopup: true, clearFound: true, finding: false);
+  }
+
+  static String _page(String url) => url.split('#').first;
+
   void _onEvent(Map<String, Object?> e) {
     final tab = e['tab'] as String?;
     switch (e['type']) {
       case 'state':
         final url = e['url'] as String? ?? '';
+        final was = state.tabs.where((t) => t.id == tab).firstOrNull;
+        // a page that changes itself without loading another, once signed in
+        if (was != null && _page(was.url) != _page(url)) {
+          _patch(tab!, (t) => t.copyWith(clearLogins: true));
+        }
         _patch(
           tab!,
           (t) => t.copyWith(
-            // a new tab's start page stays until a page loads
-            url: url.isEmpty || url == 'about:blank' ? t.url : url,
-            title: e['title'] as String? ?? '',
+            // a new tab's start page stays until a page loads, and the address
+            // of a page that couldn't be opened while the app says so
+            url: url.isEmpty || url == 'about:blank' || t.failed != null ? t.url : url,
+            title: t.failed != null ? '' : e['title'] as String? ?? '',
             progress: e['progress'] as int? ?? 100,
             back: e['back'] == true,
             forward: e['forward'] == true,
@@ -809,6 +937,29 @@ class BrowserNotifier extends Notifier<BrowserState> {
           ),
         );
         if (tab == state.current) _save();
+      case 'page':
+        _patch(tab!, (t) => t.copyWith(clearFailed: true));
+        _leftPage(tab);
+      case 'failed':
+        final url = e['url'] as String;
+        _patch(
+          tab!,
+          (t) => t.copyWith(
+            url: url,
+            progress: 100,
+            failed: (url: url, kind: e['kind'] as String? ?? 'other'),
+          ),
+        );
+      case 'auth':
+        final AuthAsk ask = (
+          tab: tab!,
+          asked: e['asked'] as String,
+          host: e['host'] as String? ?? '',
+          secure: e['secure'] == true,
+          again: e['again'] == true,
+        );
+        // only the page on show may ask
+        tab == state.current && _asks.hasListener ? _asks.add(ask) : answerAuth(ask);
       case 'visited':
         _visited(e['url'] as String, e['title'] as String? ?? '');
       case 'media':
@@ -816,7 +967,8 @@ class BrowserNotifier extends Notifier<BrowserState> {
           tab!,
           (t) => t.copyWith(
             media: [
-              for (final m in (e['items'] as List? ?? const [])) SpottedMedia.fromMap(m as Map),
+              for (final m in (e['items'] as List? ?? const []))
+                SpottedMedia.fromMap(m as Map, page: t.title),
             ],
           ),
         );
@@ -858,7 +1010,7 @@ class BrowserNotifier extends Notifier<BrowserState> {
           state = state.copyWith(popup: (tab: tab!, url: e['url'] as String));
         }
       case 'newTab':
-        newTab(url: e['url'] as String, incognito: e['incognito'] == true);
+        newTab(url: e['url'] as String, incognito: e['incognito'] == true, opener: tab);
       case 'download':
         _caught(e);
       case 'press':
@@ -870,12 +1022,6 @@ class BrowserNotifier extends Notifier<BrowserState> {
           closeTab(
             old.id,
           ).then((_) => newTab(url: e['url'] as String? ?? old.url, incognito: old.incognito));
-        }
-      case 'error':
-        if (tab == state.current) {
-          state = state.copyWith(
-            notice: 'This site’s certificate isn’t valid, so it wasn’t opened.',
-          );
         }
     }
   }
@@ -906,6 +1052,7 @@ class BrowserNotifier extends Notifier<BrowserState> {
     final url = e['url'] as String;
     final headers = <(String, String)>[
       if (e['cookie'] case final String cookie when cookie.isNotEmpty) ('Cookie', cookie),
+      if (e['authorization'] case final String login) ('Authorization', login),
       if (e['referer'] case final String page when page.isNotEmpty) ('Referer', page),
       if (e['userAgent'] case final String ua when ua.isNotEmpty) ('User-Agent', ua),
     ];
@@ -942,6 +1089,7 @@ class BrowserNotifier extends Notifier<BrowserState> {
     });
     final ua = h?['userAgent'] as String? ?? '';
     final cookie = h?['cookie'] as String? ?? '';
+    final login = h?['authorization'] as String?;
     final site = Uri.tryParse(media.first.url)?.origin;
     final oneSite = media.every((m) => Uri.tryParse(m.url)?.origin == site);
     _downloads.add(
@@ -950,6 +1098,7 @@ class BrowserNotifier extends Notifier<BrowserState> {
         urls: [for (final m in media) m.url],
         headers: [
           if (oneSite && cookie.isNotEmpty) ('Cookie', cookie),
+          if (oneSite && login != null) ('Authorization', login),
           if (page.startsWith('http')) ('Referer', page),
           if (ua.isNotEmpty) ('User-Agent', ua),
         ],
@@ -976,6 +1125,7 @@ class BrowserNotifier extends Notifier<BrowserState> {
         stream: stream ?? Uri.tryParse(url)?.path.toLowerCase().endsWith('.m3u8') ?? false,
         headers: [
           if (cookie.isNotEmpty) ('Cookie', cookie),
+          if (h?['authorization'] case final String login) ('Authorization', login),
           if (page.startsWith('http')) ('Referer', page),
           if (ua.isNotEmpty) ('User-Agent', ua),
         ],

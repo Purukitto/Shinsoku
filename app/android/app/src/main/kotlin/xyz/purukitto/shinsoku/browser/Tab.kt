@@ -9,11 +9,13 @@ import android.os.Message
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
+import android.webkit.HttpAuthHandler
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -25,6 +27,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -55,6 +58,18 @@ class Tab(val id: String, val incognito: Boolean, desktop: Boolean) {
     @Volatile
     private var pageImage = ""
     private var mediaPosted = false
+
+    /** The page that couldn't be opened, if the last one couldn't: it isn't a visit. */
+    @Volatile
+    private var failedUrl: String? = null
+    private var failedKind = ""
+
+    /** Where the page is going, redirects followed: whose bad certificate is the page's own. */
+    @Volatile
+    private var going = ""
+
+    /** Sign-ins typed into sites' own login boxes, for as long as the tab is open: host → header. */
+    private val basic = ConcurrentHashMap<String, String>()
     private var stateQueued = false
     private val scriptHandlers = ArrayList<ScriptHandler>()
     private val docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
@@ -101,6 +116,7 @@ class Tab(val id: String, val incognito: Boolean, desktop: Boolean) {
                     "userAgent" to ua,
                     "referer" to pageUrl.takeIf { it.startsWith("http") },
                     "cookie" to cookies.getCookie(url),
+                    "authorization" to authorization(url),
                     "blank" to blank,
                 ),
             )
@@ -115,6 +131,43 @@ class Tab(val id: String, val incognito: Boolean, desktop: Boolean) {
             }
         }
         registerScripts()
+    }
+
+    /** Loads [url], or the page again, as a fresh try. */
+    fun load(url: String) {
+        failedUrl = null
+        web.loadUrl(url)
+    }
+
+    fun reload() {
+        failedUrl = null
+        web.reload()
+    }
+
+    /** What the user typed into [url]'s login box in this tab, for its downloads. */
+    fun authorization(url: String): String? = basic[Uri.parse(url).host ?: return null]
+
+    /** Out of sight: what it plays stops, frames included, until it's shown again. */
+    fun rest() {
+        web.evaluateJavascript(PageScripts.PAUSE, null)
+        web.onPause()
+    }
+
+    fun wake() = web.onResume()
+
+    /** Answers a site's login box; no [user] leaves the page as it is without one. */
+    fun answerAuth(asked: String, user: String?, password: String) {
+        val (handler, host) = asking.remove(asked) ?: return
+        if (user == null) return handler.cancel()
+        basic[host] = "Basic " + Base64.getEncoder().encodeToString("$user:$password".toByteArray())
+        handler.proceed(user, password)
+    }
+
+    private val asking = HashMap<String, Pair<HttpAuthHandler, String>>()
+
+    fun closed() {
+        for ((handler, _) in asking.values) handler.cancel()
+        asking.clear()
     }
 
     fun setDesktop(on: Boolean, reload: Boolean = true) {
@@ -305,7 +358,10 @@ class Tab(val id: String, val incognito: Boolean, desktop: Boolean) {
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val scheme = request.url.scheme?.lowercase() ?: return false
-            if (scheme in WEB) return false
+            if (scheme in WEB) {
+                if (request.isForMainFrame) going = request.url.toString()
+                return false
+            }
             return Browser.openOutside(request.url.toString(), this@Tab)
         }
 
@@ -320,7 +376,7 @@ class Tab(val id: String, val incognito: Boolean, desktop: Boolean) {
             applyHiding()
             runLateScripts(url)
             postState()
-            if (!incognito && url.startsWith("http")) {
+            if (!incognito && url.startsWith("http") && url != failedUrl) {
                 Browser.send("visited", mapOf("tab" to id, "url" to url, "title" to (view.title ?: "")))
             }
         }
@@ -340,12 +396,41 @@ class Tab(val id: String, val incognito: Boolean, desktop: Boolean) {
                 }
             }
             mediaKind(url)?.let { addMedia(url, it) }
-            return SecureDns.fetch(request, cookies)
+            return SecureDns.fetch(request, cookies, authorization(url)) { failed(url, "dns") }
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             handler.cancel()
-            Browser.send("error", mapOf("tab" to id, "url" to error.url, "what" to "certificate"))
+            // an ad or picture refused leaves the page as it is
+            if (Uri.parse(error.url).host == Uri.parse(going).host) failed(error.url, "certificate")
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame) return
+            val kind = when {
+                !Browser.online() -> "offline"
+                error.errorCode == ERROR_HOST_LOOKUP -> "host"
+                error.errorCode == ERROR_CONNECT -> "connect"
+                error.errorCode == ERROR_TIMEOUT -> "timeout"
+                else -> "other"
+            }
+            failed(request.url.toString(), kind)
+        }
+
+        override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
+            val asked = UUID.randomUUID().toString()
+            asking[asked] = handler to host
+            Browser.send(
+                "auth",
+                mapOf(
+                    "tab" to id,
+                    "asked" to asked,
+                    "host" to host,
+                    "secure" to pageUrl.startsWith("https"),
+                    // what was typed before wasn't right
+                    "again" to (basic.remove(host) != null),
+                ),
+            )
         }
 
         override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
@@ -354,10 +439,24 @@ class Tab(val id: String, val incognito: Boolean, desktop: Boolean) {
         }
     }
 
-    /** A new page: what the last one blocked, spotted and allowed is gone. */
+    /** The page at [url] couldn't be opened; the app says why in its place. */
+    private fun failed(url: String, kind: String) {
+        failedUrl = url
+        failedKind = kind
+        Browser.send("failed", mapOf("tab" to id, "url" to url, "kind" to kind))
+    }
+
+    /** The page on show under one that was refused, and back to counting what it does. */
+    fun under(): String? = web.url?.takeIf { it != "about:blank" }?.also { started(it) }
+
+    /** A new page: what the last one blocked, spotted, asked and allowed is gone. */
     private fun started(url: String) {
+        going = url
         if (url == pageUrl) return
         pageUrl = url
+        Browser.send("page", mapOf("tab" to id, "url" to url))
+        // Android's error page starts after its error is told, as a page of its own
+        if (url == failedUrl) failed(url, failedKind) else failedUrl = null
         pageHost = Blocker.hostOf(url)
         pageAllowed = Blocker.pageAllowed(url)
         blocked.set(0)

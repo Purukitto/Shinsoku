@@ -32,10 +32,36 @@ String addressFor(String text, SearchEngine engine) {
   return '${engine.prefix}${Uri.encodeQueryComponent(t)}';
 }
 
+/// The web address [text] gives for a list or a script to fetch, `https://`
+/// added when it's left out; null when it isn't one.
+String? fetchAddress(String text) {
+  final t = text.trim();
+  if (t.contains(RegExp(r'\s'))) return null;
+  final url = RegExp(r'^https?://', caseSensitive: false).hasMatch(t) ? t : 'https://$t';
+  final host = Uri.tryParse(url)?.host ?? '';
+  return host == 'localhost' || host.contains('.') && !host.endsWith('.') ? url : null;
+}
+
+/// Whether Shinsoku can fetch [url] itself. A `blob:` or `data:` file exists
+/// only inside the page that made it.
+bool canFetch(String url) => RegExp(r'^https?://', caseSensitive: false).hasMatch(url);
+
 /// The host of [url] without `www.`, for showing.
 String hostOf(String url) {
   final h = Uri.tryParse(url)?.host ?? '';
   return h.startsWith('www.') ? h.substring(4) : h;
+}
+
+/// As much of [host] as [fits], its front parts left out first: the end of a
+/// name is what says whose site it is.
+String shownHost(String host, bool Function(String text) fits) {
+  if (fits(host)) return host;
+  final parts = host.split('.');
+  for (var i = 1; i < parts.length - 1; i++) {
+    final shorter = '…${parts.sublist(i).join('.')}';
+    if (fits(shorter)) return shorter;
+  }
+  return parts.length > 2 ? '…${parts.sublist(parts.length - 2).join('.')}' : host;
 }
 
 /// A filter list of ad and tracker blocking rules.
@@ -282,6 +308,7 @@ class SpottedMedia {
     required this.url,
     required this.kind,
     this.poster = '',
+    this.page = '',
     this.width = 0,
     this.height = 0,
   });
@@ -294,6 +321,9 @@ class SpottedMedia {
   /// A picture to preview a video by: its poster, or the page's own picture.
   final String poster;
 
+  /// The title of the page it's on.
+  final String page;
+
   /// Its size in pixels, when the page knew it; 0 when not.
   final int width;
   final int height;
@@ -304,8 +334,10 @@ class SpottedMedia {
   /// What to show for it before it plays: the picture itself, or a poster.
   String get thumb => image ? url : poster;
 
-  /// The file's name from its address.
+  /// The file's name from its address; a stream's is a playlist's, which says
+  /// nothing, so it goes by the page's title.
   String get name {
+    if (stream && page.isNotEmpty) return page;
     // the raw path: a page's address may carry a broken escape, which
     // pathSegments would throw on
     final path = Uri.tryParse(url)?.path ?? '';
@@ -333,7 +365,8 @@ class SpottedMedia {
   /// As the gallery takes it.
   Map<String, Object> toMap() => {'url': url, 'kind': kind, 'poster': poster};
 
-  factory SpottedMedia.fromMap(Map<Object?, Object?> m) => SpottedMedia(
+  factory SpottedMedia.fromMap(Map<Object?, Object?> m, {String page = ''}) => SpottedMedia(
+    page: page,
     url: m['url'] as String,
     kind: m['kind'] as String? ?? 'video',
     poster: m['poster'] as String? ?? '',
@@ -386,6 +419,9 @@ class BrowserTab {
     this.desktop = false,
     this.media = const [],
     this.logins,
+    this.opener,
+    this.asleep = false,
+    this.failed,
   });
 
   final String id;
@@ -409,6 +445,16 @@ class BrowserTab {
   /// Saved sign-ins for the page's sign-in form.
   final ({String origin, List<String> users})? logins;
 
+  /// The tab whose link opened this one; back returns to it.
+  final String? opener;
+
+  /// Left open last time and not looked at since: its page isn't loaded yet.
+  final bool asleep;
+
+  /// The page that couldn't be opened, and why: `offline`, `host`, `connect`,
+  /// `timeout`, `certificate`, `dns` or `other`.
+  final ({String url, String kind})? failed;
+
   bool get loading => progress < 100 && url.isNotEmpty;
 
   String get shownTitle => title.isNotEmpty && title != url ? title : hostOf(url);
@@ -424,6 +470,9 @@ class BrowserTab {
     List<SpottedMedia>? media,
     ({String origin, List<String> users})? logins,
     bool clearLogins = false,
+    bool? asleep,
+    ({String url, String kind})? failed,
+    bool clearFailed = false,
   }) => BrowserTab(
     id: id,
     incognito: incognito,
@@ -436,5 +485,8 @@ class BrowserTab {
     desktop: desktop ?? this.desktop,
     media: media ?? this.media,
     logins: clearLogins ? null : logins ?? this.logins,
+    opener: opener,
+    asleep: asleep ?? this.asleep,
+    failed: clearFailed ? null : failed ?? this.failed,
   );
 }

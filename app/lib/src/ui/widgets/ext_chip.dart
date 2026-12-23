@@ -52,11 +52,18 @@ class ExtChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(radius ?? size * 0.24),
         border: Border.all(color: c.line),
       ),
-      child: Text(
-        _ext(name),
-        style: c.text
-            .monoBase(color: typeTint(c, type))
-            .copyWith(fontSize: (size * 0.3).clamp(8.5, 14), fontWeight: FontWeight.w600),
+      // shrinks into the tile with large text
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            _ext(name),
+            style: c.text
+                .monoBase(color: typeTint(c, type))
+                .copyWith(fontSize: (size * 0.3).clamp(8.5, 14), fontWeight: FontWeight.w600),
+          ),
+        ),
       ),
     );
   }

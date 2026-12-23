@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -14,11 +15,13 @@ import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
 import '../widgets/action_sheet.dart';
 import '../widgets/list_tools.dart';
+import '../widgets/messages.dart';
 import '../widgets/s_btn.dart';
 import '../widgets/s_menu.dart';
 import '../widgets/s_toggle.dart';
 import '../widgets/segmented_control.dart';
 import '../widgets/settings_parts.dart';
+import 'form_field.dart';
 import 'start_page.dart';
 
 // ── sheets ────────────────────────────────────────────────────────────────
@@ -72,8 +75,16 @@ Future<void> showTabsSheet(BuildContext context, WidgetRef ref) => showModalBott
                             ),
                           ]);
                           if (pick == null) return;
-                          await b.closeAll(privateOnly: pick == 'private');
+                          final n = pick == 'private' ? private : tabs.length;
+                          final closed = await b.closeAll(privateOnly: pick == 'private');
                           if (sheet.mounted) Navigator.pop(sheet);
+                          if (!context.mounted) return;
+                          final kind = pick == 'private' ? 'private tab' : 'tab';
+                          say(
+                            context,
+                            n == 1 ? 'Closed 1 $kind' : 'Closed $n ${kind}s',
+                            undo: closed.isEmpty ? null : () => b.reopen(closed),
+                          );
                         },
                       ),
                     ),
@@ -91,8 +102,8 @@ Future<void> showTabsSheet(BuildContext context, WidgetRef ref) => showModalBott
                           Navigator.pop(sheet);
                         },
                         child: Container(
-                          height: 60,
-                          padding: const EdgeInsets.only(left: 18, right: 6),
+                          constraints: const BoxConstraints(minHeight: 60),
+                          padding: const EdgeInsets.fromLTRB(18, 6, 6, 6),
                           decoration: BoxDecoration(
                             color: t.id == current ? c.selected : null,
                             border: Border(
@@ -114,7 +125,7 @@ Future<void> showTabsSheet(BuildContext context, WidgetRef ref) => showModalBott
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
                                       t.url.isEmpty
@@ -197,22 +208,29 @@ Future<void> showBrowserMenu(BuildContext context, WidgetRef ref) async {
   final url = tab?.url ?? '';
   final page = url.startsWith('http');
   final allowed = page && s.siteAllowed(url);
+  final marked = page && s.isBookmarked(url);
   final picked = await showActionSheet<String>(
     context,
     title: page ? url : null,
+    tiles: [
+      if (page) ...[
+        SheetItem(
+          'bookmark',
+          marked ? 'Bookmarked' : 'Bookmark',
+          icon: marked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+          checked: marked,
+        ),
+        const SheetItem('find', 'Find', icon: Icons.search_rounded),
+        const SheetItem('copy', 'Copy link', icon: Icons.content_copy_rounded),
+        const SheetItem('translate', 'Translate', icon: Icons.translate_rounded),
+      ],
+    ],
     items: [
       const SheetItem('new', 'New tab', icon: Icons.add_box_outlined),
       const SheetItem('private', 'New private tab', icon: Icons.visibility_off_outlined),
       null,
       if (page) ...[
-        SheetItem(
-          'bookmark',
-          s.isBookmarked(url) ? 'Remove bookmark' : 'Bookmark this page',
-          icon: s.isBookmarked(url) ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-        ),
-        const SheetItem('find', 'Find on page', icon: Icons.search_rounded),
         SheetItem('desktop', 'Desktop site', icon: Icons.computer_rounded, checked: tab!.desktop),
-        const SheetItem('translate', 'Translate page', icon: Icons.translate_rounded),
         const SheetItem('hide', 'Hide an element', icon: Icons.ads_click_rounded),
         if (s.blocking)
           SheetItem(
@@ -221,7 +239,6 @@ Future<void> showBrowserMenu(BuildContext context, WidgetRef ref) async {
             icon: allowed ? Icons.shield_outlined : Icons.remove_moderator_outlined,
             trailing: allowed ? null : '${tab.blocked} blocked',
           ),
-        const SheetItem('copy', 'Copy link', icon: Icons.content_copy_rounded),
         null,
       ],
       const SheetItem('bookmarks', 'Bookmarks', icon: Icons.bookmarks_outlined),
@@ -236,7 +253,8 @@ Future<void> showBrowserMenu(BuildContext context, WidgetRef ref) async {
     case 'private':
       b.newTab(incognito: true);
     case 'bookmark':
-      b.toggleBookmark();
+      final on = b.toggleBookmark();
+      say(context, on ? 'Bookmarked' : 'Bookmark removed', undo: on ? null : b.toggleBookmark);
     case 'find':
       b.startFind();
     case 'desktop':
@@ -248,7 +266,7 @@ Future<void> showBrowserMenu(BuildContext context, WidgetRef ref) async {
     case 'site':
       b.toggleSite(url);
     case 'copy':
-      await Clipboard.setData(ClipboardData(text: url));
+      await _copyLink(context, url);
     case 'bookmarks':
       await _push(context, const BookmarksPage());
     case 'history':
@@ -256,6 +274,11 @@ Future<void> showBrowserMenu(BuildContext context, WidgetRef ref) async {
     case 'settings':
       await _push(context, const BrowserSettingsPage());
   }
+}
+
+Future<void> _copyLink(BuildContext context, String url) async {
+  await Clipboard.setData(ClipboardData(text: url));
+  if (context.mounted) say(context, 'Link copied');
 }
 
 Future<void> _push(BuildContext context, Widget page) =>
@@ -302,18 +325,19 @@ class SubPage extends StatelessWidget {
                     icon: Icons.arrow_back_rounded,
                     size: 44,
                     tooltip: 'Back',
-                    onPressed: () => Navigator.of(context).pop(),
+                    // maybe: a page with something unsaved asks first
+                    onPressed: () => Navigator.of(context).maybePop(),
                   ),
                 ],
               ),
             ),
-            PageHeader(
-              title: title,
-              count: count,
-              summary: summary == null ? null : Text(summary!),
-              compact: true,
-              actions: actions,
-            ),
+            PageHeader(title: title, count: count, compact: true, actions: actions),
+            // the page's width, and all of it: it may say how to use the page
+            if (summary != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Text(summary!, style: c.text.uiBase(color: c.mid).copyWith(fontSize: 13)),
+              ),
             Expanded(child: child),
           ],
         ),
@@ -332,7 +356,7 @@ class HistoryPage extends ConsumerWidget {
     return SubPage(
       title: 'History',
       count: '${history.length}',
-      summary: history.isEmpty ? 'Nothing here yet' : 'Private tabs leave nothing here',
+      summary: history.isEmpty ? null : 'Private tabs leave nothing here',
       actions: [
         if (history.isNotEmpty)
           SBtn(
@@ -342,7 +366,11 @@ class HistoryPage extends ConsumerWidget {
           ),
       ],
       child: history.isEmpty
-          ? const SizedBox.shrink()
+          ? const EmptyNote(
+              icon: Icons.history_rounded,
+              title: 'No history yet',
+              text: 'Pages you open are listed here, except in private tabs.',
+            )
           : ListView.builder(
               padding: const EdgeInsets.fromLTRB(16, 0, 8, 24),
               itemCount: history.length,
@@ -376,7 +404,7 @@ class HistoryPage extends ConsumerWidget {
                         b.newTab(url: v.url);
                         if (context.mounted) Navigator.of(context).pop();
                       case 'copy':
-                        await Clipboard.setData(ClipboardData(text: v.url));
+                        if (context.mounted) await _copyLink(context, v.url);
                       case 'remove':
                         b.removeVisit(v);
                     }
@@ -398,46 +426,54 @@ class BookmarksPage extends ConsumerWidget {
     return SubPage(
       title: 'Bookmarks',
       count: '${marks.length}',
-      summary: marks.isEmpty ? 'Bookmark a page from the menu' : null,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 8, 24),
-        children: [
-          for (final m in marks)
-            PageLine(
-              title: m.title,
-              url: m.url,
-              onTap: () {
-                b.open(m.url);
-                Navigator.of(context).pop();
-              },
-              onMore: () async {
-                final pick = await showActionSheet<String>(
-                  context,
-                  title: m.url,
-                  items: [
-                    const SheetItem('tab', 'Open in a new tab', icon: Icons.add_box_outlined),
-                    const SheetItem('copy', 'Copy link', icon: Icons.content_copy_rounded),
-                    const SheetItem(
-                      'remove',
-                      'Remove bookmark',
-                      icon: Icons.close_rounded,
-                      danger: true,
-                    ),
-                  ],
-                );
-                switch (pick) {
-                  case 'tab':
-                    b.newTab(url: m.url);
-                    if (context.mounted) Navigator.of(context).pop();
-                  case 'copy':
-                    await Clipboard.setData(ClipboardData(text: m.url));
-                  case 'remove':
-                    b.removeBookmark(m.url);
-                }
-              },
+      child: marks.isEmpty
+          ? const EmptyNote(
+              icon: Icons.bookmark_border_rounded,
+              title: 'No bookmarks yet',
+              text: 'Open a page, then tap Bookmark in the browser’s menu.',
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 8, 24),
+              children: [
+                for (final m in marks)
+                  PageLine(
+                    title: m.title,
+                    url: m.url,
+                    onTap: () {
+                      b.open(m.url);
+                      Navigator.of(context).pop();
+                    },
+                    onMore: () async {
+                      final pick = await showActionSheet<String>(
+                        context,
+                        title: m.url,
+                        items: [
+                          const SheetItem('tab', 'Open in a new tab', icon: Icons.add_box_outlined),
+                          const SheetItem('copy', 'Copy link', icon: Icons.content_copy_rounded),
+                          const SheetItem(
+                            'remove',
+                            'Remove bookmark',
+                            icon: Icons.close_rounded,
+                            danger: true,
+                          ),
+                        ],
+                      );
+                      switch (pick) {
+                        case 'tab':
+                          b.newTab(url: m.url);
+                          if (context.mounted) Navigator.of(context).pop();
+                        case 'copy':
+                          if (context.mounted) await _copyLink(context, m.url);
+                        case 'remove':
+                          b.removeBookmark(m.url);
+                          if (context.mounted) {
+                            say(context, 'Bookmark removed', undo: () => b.restoreBookmarks(marks));
+                          }
+                      }
+                    },
+                  ),
+              ],
             ),
-        ],
-      ),
     );
   }
 }
@@ -478,6 +514,7 @@ Future<void> showClearDataSheet(BuildContext context, WidgetRef ref) async {
                 const SizedBox(height: 12),
                 SBtn(
                   kind: BtnKind.danger,
+                  disabled: !(history || cookies || storage || cache),
                   onPressed: () => Navigator.pop(sheet, true),
                   child: const Text('Clear'),
                 ),
@@ -492,11 +529,16 @@ Future<void> showClearDataSheet(BuildContext context, WidgetRef ref) async {
   await ref
       .read(browserProvider.notifier)
       .clearData(history: history, cookies: cookies, storage: storage, cache: cache);
-  if (context.mounted) _say(context, 'Cleared');
+  if (!context.mounted) return;
+  final what = [
+    if (history) 'history',
+    if (cookies) 'cookies',
+    if (storage) 'site data',
+    if (cache) 'cache',
+  ];
+  final last = what.removeLast();
+  say(context, 'Cleared ${what.isEmpty ? last : '${what.join(', ')} and $last'}');
 }
-
-void _say(BuildContext context, String text) =>
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text)));
 
 // ── settings ──────────────────────────────────────────────────────────────
 
@@ -701,7 +743,9 @@ class _DnsRowState extends ConsumerState<_DnsRow> {
     if (mounted) {
       setState(() {
         _testing = false;
-        _result = error == null ? 'It answers.' : 'It doesn’t answer: $error';
+        _result = error == null
+            ? 'It answers.'
+            : 'It doesn’t answer. Check the server’s address and your connection.';
       });
     }
   }
@@ -772,7 +816,7 @@ class _DnsRowState extends ConsumerState<_DnsRow> {
             ),
             if (s.dnsProvider == DnsProvider.custom) ...[
               const SizedBox(height: 10),
-              _Field(
+              BoxedField(
                 controller: _custom,
                 hint: s.dnsMode == DnsMode.doh ? 'https://dns.example/dns-query' : 'dns.example',
                 onChanged: (v) => b.setDns(custom: v.trim()),
@@ -790,45 +834,6 @@ class _DnsRowState extends ConsumerState<_DnsRow> {
             ],
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _Field extends StatelessWidget {
-  const _Field({required this.controller, required this.hint, this.onChanged, this.mono = true});
-
-  final TextEditingController controller;
-  final String hint;
-  final ValueChanged<String>? onChanged;
-  final bool mono;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final style = mono ? c.text.monoSm(color: c.hi) : c.text.uiBase();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-      decoration: BoxDecoration(
-        color: c.input,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: c.line),
-      ),
-      child: TextField(
-        controller: controller,
-        style: style,
-        maxLines: 1,
-        autocorrect: false,
-        enableSuggestions: false,
-        keyboardType: mono ? TextInputType.url : TextInputType.text,
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: style.copyWith(color: c.low),
-          border: InputBorder.none,
-          isDense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-        onChanged: onChanged,
       ),
     );
   }
@@ -881,7 +886,7 @@ class FilterListsPage extends ConsumerWidget {
                         const SizedBox(height: 2),
                         Text(
                           l.error != null
-                              ? 'Couldn’t fetch it: ${l.error}'
+                              ? 'Couldn’t fetch it. ${fetchProblem(l.error!)}'
                               : l.fetched == 0
                               ? (l.on ? 'Not fetched yet' : 'Off')
                               : 'Fetched ${timeAgo(DateTime.fromMillisecondsSinceEpoch(l.fetched))}',
@@ -897,7 +902,14 @@ class FilterListsPage extends ConsumerWidget {
                       icon: Icons.delete_outline_rounded,
                       size: 44,
                       tooltip: 'Remove list',
-                      onPressed: () => b.removeList(l.id),
+                      onPressed: () {
+                        b.removeList(l.id);
+                        say(
+                          context,
+                          'Removed ${l.name}',
+                          undo: () => b.addList(l.name, l.url, on: l.on),
+                        );
+                      },
                     ),
                   const SizedBox(width: 4),
                   SToggle(value: l.on, onChanged: (v) => b.setList(l.id, v)),
@@ -910,85 +922,149 @@ class FilterListsPage extends ConsumerWidget {
   }
 
   Future<void> _addList(BuildContext context, WidgetRef ref) async {
-    final name = TextEditingController();
-    final url = TextEditingController();
-    final ok = await _formDialog(
+    final typed = await _askFor(
       context,
       title: 'Add a filter list',
-      fields: [
-        ('Name', _Field(controller: name, hint: 'My list', mono: false)),
-        ('Address', _Field(controller: url, hint: 'https://example.com/list.txt')),
+      fields: const [
+        (label: 'Name', hint: 'My list', mono: false),
+        (label: 'Address', hint: 'https://example.com/list.txt', mono: true),
       ],
       confirm: 'Add',
+      check: (t) => fetchAddress(t.last) == null ? _notAnAddress : null,
     );
-    final u = url.text.trim();
-    if (ok == true && (u.startsWith('https://') || u.startsWith('http://'))) {
-      ref
-          .read(browserProvider.notifier)
-          .addList(name.text.trim().isEmpty ? hostOf(u) : name.text.trim(), u);
-    }
-    name.dispose();
-    url.dispose();
+    if (typed == null) return;
+    final url = fetchAddress(typed.last)!;
+    final name = typed.first.trim();
+    ref.read(browserProvider.notifier).addList(name.isEmpty ? hostOf(url) : name, url);
   }
 }
 
-/// A small dialog of [fields], each under its label; true when confirmed.
-Future<bool?> _formDialog(
+const _notAnAddress = 'Type the address it’s at, such as example.com/list.txt';
+
+/// Why something couldn't be fetched, from what went wrong with it.
+String fetchProblem(Object error) {
+  final text = '$error';
+  if (RegExp(r'answered (\d+)').firstMatch(text)?.group(1) case final code?) {
+    return code == '404'
+        ? 'There’s nothing at that address.'
+        : 'The site answered with error $code.';
+  }
+  if (text.contains('empty')) return 'It came back empty.';
+  if (text.contains('isn’t a userscript')) return 'There’s no userscript at that address.';
+  return 'Check the address and your connection.';
+}
+
+/// Asks for a line of text for each of [fields] in a small dialog, and returns
+/// them; null when it's cancelled. [check] says what's wrong with them, and
+/// keeps the dialog open until nothing is.
+Future<List<String>?> _askFor(
   BuildContext context, {
   required String title,
-  required List<(String, Widget)> fields,
+  required List<({String label, String hint, bool mono})> fields,
   required String confirm,
-}) => showDialog<bool>(
+  required String? Function(List<String> typed) check,
+}) => showDialog<List<String>>(
   context: context,
   barrierColor: Colors.black.withValues(alpha: 0.66),
-  builder: (d) {
-    final c = d.colors;
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-        decoration: BoxDecoration(
-          color: c.bg1,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: c.lineHi),
-          boxShadow: const [
-            BoxShadow(color: Color(0x80000000), blurRadius: 40, offset: Offset(0, 16)),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(title, style: c.text.uiLg()),
-            for (final (label, field) in fields) ...[
-              const SizedBox(height: 14),
-              Text(label, style: c.text.fieldLabel()),
-              const SizedBox(height: 6),
-              field,
-            ],
-            const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                SBtn(
-                  kind: BtnKind.plain,
-                  onPressed: () => Navigator.pop(d, false),
-                  child: const Text('Cancel'),
-                ),
-                const SizedBox(width: 8),
-                SBtn(
-                  kind: BtnKind.primary,
-                  onPressed: () => Navigator.pop(d, true),
-                  child: Text(confirm),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  },
+  builder: (_) => _FormDialog(title: title, fields: fields, confirm: confirm, check: check),
 );
+
+class _FormDialog extends StatefulWidget {
+  const _FormDialog({
+    required this.title,
+    required this.fields,
+    required this.confirm,
+    required this.check,
+  });
+
+  final String title;
+  final List<({String label, String hint, bool mono})> fields;
+  final String confirm;
+  final String? Function(List<String> typed) check;
+
+  @override
+  State<_FormDialog> createState() => _FormDialogState();
+}
+
+class _FormDialogState extends State<_FormDialog> {
+  // its own, as the dialog is still on screen for a moment once it's answered
+  late final _ctrls = [for (final _ in widget.fields) TextEditingController()];
+  String? _wrong;
+
+  @override
+  void dispose() {
+    for (final c in _ctrls) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _confirm() {
+    final typed = [for (final c in _ctrls) c.text];
+    final wrong = widget.check(typed);
+    if (wrong == null) return Navigator.pop(context, typed);
+    setState(() => _wrong = wrong);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return DialogPanel(
+      title: widget.title,
+      actions: [
+        SBtn(
+          kind: BtnKind.plain,
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        SBtn(kind: BtnKind.primary, onPressed: _confirm, child: Text(widget.confirm)),
+      ],
+      children: [
+        for (final (i, f) in widget.fields.indexed) ...[
+          const SizedBox(height: 14),
+          Text(f.label, style: c.text.fieldLabel()),
+          const SizedBox(height: 6),
+          BoxedField(
+            controller: _ctrls[i],
+            hint: f.hint,
+            mono: f.mono,
+            onSubmitted: i == _ctrls.length - 1 ? (_) => _confirm() : null,
+          ),
+        ],
+        if (_wrong != null) ...[
+          const SizedBox(height: 8),
+          Text(_wrong!, style: c.text.uiSm(color: c.amber)),
+        ],
+      ],
+    );
+  }
+}
+
+/// Keeps [child] open while something in it is unsaved, until the user says to
+/// leave it.
+class _KeepsEdits extends StatelessWidget {
+  const _KeepsEdits({required this.unsaved, required this.child});
+
+  final bool unsaved;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !unsaved,
+    onPopInvokedWithResult: (didPop, _) async {
+      if (didPop) return;
+      final leave = await askFirst(
+        context,
+        title: 'Leave without saving?',
+        text: 'What you changed here will be lost.',
+        confirm: 'Leave',
+        cancel: 'Keep editing',
+      );
+      if (leave && context.mounted) Navigator.of(context).pop();
+    },
+    child: child,
+  );
+}
 
 class AllowedSitesPage extends ConsumerWidget {
   const AllowedSitesPage({super.key});
@@ -1001,30 +1077,38 @@ class AllowedSitesPage extends ConsumerWidget {
     return SubPage(
       title: 'Sites nothing is blocked on',
       count: '${sites.length}',
-      summary: 'Added from the menu on a page',
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 8, 24),
-        children: [
-          for (final site in sites)
-            Container(
-              height: 52,
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: c.line)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(child: Text(site, style: c.text.uiBase())),
-                  SIconBtn(
-                    icon: Icons.close_rounded,
-                    size: 44,
-                    tooltip: 'Block on this site again',
-                    onPressed: () => b.removeAllowedSite(site),
+      summary: sites.isEmpty ? null : 'Added from the menu on a page',
+      child: sites.isEmpty
+          ? const EmptyNote(
+              icon: Icons.shield_outlined,
+              title: 'Blocking works everywhere',
+              text:
+                  'If a page doesn’t work with it, open the browser’s menu there and tap '
+                  'Don’t block on this site.',
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 8, 24),
+              children: [
+                for (final site in sites)
+                  Container(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    decoration: BoxDecoration(
+                      border: Border(bottom: BorderSide(color: c.line)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(site, style: c.text.uiBase())),
+                        SIconBtn(
+                          icon: Icons.close_rounded,
+                          size: 44,
+                          tooltip: 'Block on this site again',
+                          onPressed: () => b.removeAllowedSite(site),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
-              ),
+              ],
             ),
-        ],
-      ),
     );
   }
 }
@@ -1041,43 +1125,51 @@ class HiddenElementsPage extends ConsumerWidget {
     return SubPage(
       title: 'Hidden elements',
       count: '${hiding.values.fold(0, (n, l) => n + l.length)}',
-      summary: 'Hidden by hand with Hide an element',
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 8, 24),
-        children: [
-          for (final site in sites) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 14, bottom: 4),
-              child: Text(site, style: c.text.uiMd(weight: FontWeight.w600)),
-            ),
-            for (final sel in hiding[site]!)
-              Container(
-                constraints: const BoxConstraints(minHeight: 48),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: c.line)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        sel,
-                        style: c.text.monoSm(color: c.soft),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+      summary: sites.isEmpty ? null : 'Hidden by hand with Hide an element',
+      child: sites.isEmpty
+          ? const EmptyNote(
+              icon: Icons.ads_click_rounded,
+              title: 'Nothing hidden yet',
+              text:
+                  'To hide a banner or a box on a page, open the browser’s menu there and tap '
+                  'Hide an element.',
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 8, 24),
+              children: [
+                for (final site in sites) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14, bottom: 4),
+                    child: Text(site, style: c.text.uiMd(weight: FontWeight.w600)),
+                  ),
+                  for (final sel in hiding[site]!)
+                    Container(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      decoration: BoxDecoration(
+                        border: Border(bottom: BorderSide(color: c.line)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              sel,
+                              style: c.text.monoSm(color: c.soft),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          SIconBtn(
+                            icon: Icons.close_rounded,
+                            size: 44,
+                            tooltip: 'Show it again',
+                            onPressed: () => b.unhide(site, sel),
+                          ),
+                        ],
                       ),
                     ),
-                    SIconBtn(
-                      icon: Icons.close_rounded,
-                      size: 44,
-                      tooltip: 'Show it again',
-                      onPressed: () => b.unhide(site, sel),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ],
-      ),
+                ],
+              ],
+            ),
     );
   }
 }
@@ -1090,7 +1182,8 @@ class OwnRulesPage extends ConsumerStatefulWidget {
 }
 
 class _OwnRulesPageState extends ConsumerState<OwnRulesPage> {
-  late final _ctrl = TextEditingController(text: ref.read(browserProvider).userRules);
+  late final _saved = ref.read(browserProvider).userRules;
+  late final _ctrl = TextEditingController(text: _saved)..addListener(() => setState(() {}));
 
   @override
   void dispose() {
@@ -1101,39 +1194,42 @@ class _OwnRulesPageState extends ConsumerState<OwnRulesPage> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return SubPage(
-      title: 'Your own rules',
-      summary:
-          'One a line, as in a filter list: ||ads.example^ blocks a site, '
-          'example.com##.banner hides an element',
-      actions: [
-        SBtn(
-          kind: BtnKind.solid,
-          size: BtnSize.sm,
-          onPressed: () {
-            ref.read(browserProvider.notifier).setUserRules(_ctrl.text);
-            Navigator.of(context).pop();
-          },
-          child: const Text('Save'),
-        ),
-      ],
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: c.input,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: c.line),
+    return _KeepsEdits(
+      unsaved: _ctrl.text != _saved,
+      child: SubPage(
+        title: 'Your own rules',
+        summary:
+            'One a line, as in a filter list: ||ads.example^ blocks a site, '
+            'example.com##.banner hides an element',
+        actions: [
+          SBtn(
+            kind: BtnKind.solid,
+            size: BtnSize.sm,
+            onPressed: () {
+              ref.read(browserProvider.notifier).setUserRules(_ctrl.text);
+              Navigator.of(context).pop();
+            },
+            child: const Text('Save'),
           ),
-          child: TextField(
-            controller: _ctrl,
-            expands: true,
-            maxLines: null,
-            autocorrect: false,
-            enableSuggestions: false,
-            style: c.text.monoSm(color: c.hi),
-            decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: c.input,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: c.line),
+            ),
+            child: TextField(
+              controller: _ctrl,
+              expands: true,
+              maxLines: null,
+              autocorrect: false,
+              enableSuggestions: false,
+              style: c.text.monoSm(color: c.hi),
+              decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+            ),
           ),
         ),
       ),
@@ -1150,6 +1246,7 @@ class PasswordsPage extends ConsumerStatefulWidget {
 }
 
 class _PasswordsPageState extends ConsumerState<PasswordsPage> {
+  bool _loaded = false;
   List<Map<Object?, Object?>> _logins = const [];
   List<String> _never = const [];
 
@@ -1163,6 +1260,7 @@ class _PasswordsPageState extends ConsumerState<PasswordsPage> {
     final m = await BrowserChannel.call<Map<Object?, Object?>>('passwords') ?? const {};
     if (!mounted) return;
     setState(() {
+      _loaded = true;
       _logins = [for (final l in (m['logins'] as List? ?? const [])) l as Map<Object?, Object?>];
       _never = [...(m['never'] as List? ?? const []).cast<String>()];
     });
@@ -1186,7 +1284,17 @@ class _PasswordsPageState extends ConsumerState<PasswordsPage> {
     switch (pick) {
       case 'user':
         await Clipboard.setData(ClipboardData(text: user));
+        if (mounted) say(context, 'User name copied');
       case 'delete':
+        final sure = await askFirst(
+          context,
+          title: 'Delete this password?',
+          text:
+              'The sign-in for ${hostOf(origin)}${user.isEmpty ? '' : ' as $user'} goes from this '
+              'phone. It can’t be brought back.',
+          confirm: 'Delete',
+        );
+        if (!sure) return;
         await BrowserChannel.call('removePassword', {'origin': origin, 'user': user});
         await _load();
       case 'show' || 'copy':
@@ -1194,17 +1302,37 @@ class _PasswordsPageState extends ConsumerState<PasswordsPage> {
         final pw = await BrowserChannel.call<String>('password', {'origin': origin, 'user': user});
         if (pw == null || !mounted) return;
         if (pick == 'copy') {
-          await Clipboard.setData(ClipboardData(text: pw));
-          if (mounted) _say(context, 'Password copied');
+          await BrowserChannel.call('copySecret', {'text': pw});
+          if (mounted) say(context, 'Password copied');
         } else {
-          await _formDialog(
-            context,
-            title: hostOf(origin),
-            fields: [
-              ('User name', SelectableText(user, style: context.colors.text.monoSm())),
-              ('Password', SelectableText(pw, style: context.colors.text.monoSm())),
-            ],
-            confirm: 'Done',
+          await showDialog<void>(
+            context: context,
+            barrierColor: Colors.black.withValues(alpha: 0.66),
+            builder: (d) {
+              final c = d.colors;
+              return DialogPanel(
+                title: hostOf(origin),
+                actions: [
+                  SBtn(
+                    kind: BtnKind.solid,
+                    onPressed: () => Navigator.pop(d),
+                    child: const Text('Done'),
+                  ),
+                ],
+                children: [
+                  if (user.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Text('User name', style: c.text.fieldLabel()),
+                    const SizedBox(height: 6),
+                    SelectableText(user, style: c.text.monoSm(color: c.hi)),
+                  ],
+                  const SizedBox(height: 14),
+                  Text('Password', style: c.text.fieldLabel()),
+                  const SizedBox(height: 6),
+                  SelectableText(pw, style: c.text.monoSm(color: c.hi)),
+                ],
+              );
+            },
           );
         }
     }
@@ -1217,68 +1345,76 @@ class _PasswordsPageState extends ConsumerState<PasswordsPage> {
       title: 'Saved passwords',
       count: '${_logins.length}',
       summary: 'Encrypted on this phone. Showing one asks for the screen lock.',
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 8, 24),
-        children: [
-          for (final l in _logins)
-            InkWell(
-              onTap: () => _act(l),
-              child: Container(
-                height: 56,
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: c.line)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
+      child: _loaded && _logins.isEmpty && _never.isEmpty
+          ? const EmptyNote(
+              icon: Icons.key_rounded,
+              title: 'No saved passwords',
+              text: 'When you sign in to a site, Shinsoku offers to save the password.',
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 8, 24),
+              children: [
+                for (final l in _logins)
+                  InkWell(
+                    onTap: () => _act(l),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 56),
+                      decoration: BoxDecoration(
+                        border: Border(bottom: BorderSide(color: c.line)),
+                      ),
+                      child: Row(
                         children: [
-                          Text(hostOf(l['origin'] as String), style: c.text.uiBase()),
-                          const SizedBox(height: 2),
-                          Text(
-                            (l['user'] as String).isEmpty ? 'No user name' : l['user'] as String,
-                            style: c.text.uiSm(color: c.low),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(hostOf(l['origin'] as String), style: c.text.uiBase()),
+                                const SizedBox(height: 2),
+                                Text(
+                                  (l['user'] as String).isEmpty
+                                      ? 'No user name'
+                                      : l['user'] as String,
+                                  style: c.text.uiSm(color: c.low),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(Icons.chevron_right_rounded, size: 20, color: c.mid),
+                          const SizedBox(width: 8),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (_never.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 20, bottom: 4),
+                    child: Text('Never saved for', style: c.text.uiMd(weight: FontWeight.w600)),
+                  ),
+                  for (final site in _never)
+                    Container(
+                      constraints: const BoxConstraints(minHeight: 52),
+                      decoration: BoxDecoration(
+                        border: Border(bottom: BorderSide(color: c.line)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(hostOf(site), style: c.text.uiBase())),
+                          SBtn(
+                            size: BtnSize.sm,
+                            kind: BtnKind.plain,
+                            onPressed: () async {
+                              await BrowserChannel.call('allowAgain', {'origin': site});
+                              await _load();
+                            },
+                            child: const Text('Offer again'),
                           ),
                         ],
                       ),
                     ),
-                    Icon(Icons.chevron_right_rounded, size: 20, color: c.mid),
-                    const SizedBox(width: 8),
-                  ],
-                ),
-              ),
+                ],
+              ],
             ),
-          if (_never.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 20, bottom: 4),
-              child: Text('Never saved for', style: c.text.uiMd(weight: FontWeight.w600)),
-            ),
-            for (final site in _never)
-              Container(
-                height: 52,
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: c.line)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(hostOf(site), style: c.text.uiBase())),
-                    SBtn(
-                      size: BtnSize.sm,
-                      kind: BtnKind.plain,
-                      onPressed: () async {
-                        await BrowserChannel.call('allowAgain', {'origin': site});
-                        await _load();
-                      },
-                      child: const Text('Offer again'),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ],
-      ),
     );
   }
 }
@@ -1294,7 +1430,7 @@ class ScriptsPage extends ConsumerWidget {
     return SubPage(
       title: 'Userscripts',
       count: '${scripts.length}',
-      summary: 'They run on the pages their @match lines name',
+      summary: scripts.isEmpty ? null : 'They run on the pages their @match lines name',
       actions: [
         SBtn(
           size: BtnSize.sm,
@@ -1303,50 +1439,58 @@ class ScriptsPage extends ConsumerWidget {
           child: const Text('Add'),
         ),
       ],
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        children: [
-          for (final u in scripts)
-            InkWell(
-              onTap: () => _push(context, ScriptEditor(script: u)),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: c.line)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+      child: scripts.isEmpty
+          ? const EmptyNote(
+              icon: Icons.code_rounded,
+              title: 'No userscripts yet',
+              text:
+                  'A userscript changes how the pages it names look or work. Add one from its '
+                  'address, or write your own.',
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              children: [
+                for (final u in scripts)
+                  InkWell(
+                    onTap: () => _push(context, ScriptEditor(script: u)),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        border: Border(bottom: BorderSide(color: c.line)),
+                      ),
+                      child: Row(
                         children: [
-                          Text(u.meta.name, style: c.text.uiBase(weight: FontWeight.w500)),
-                          const SizedBox(height: 2),
-                          Text(
-                            u.meta.description.isNotEmpty
-                                ? u.meta.description
-                                : [
-                                    ...u.meta.matches,
-                                    ...u.meta.includes,
-                                  ].join(', ').ifEmpty('Every page'),
-                            style: c.text.uiSm(color: c.low),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(u.meta.name, style: c.text.uiBase(weight: FontWeight.w500)),
+                                const SizedBox(height: 2),
+                                Text(
+                                  u.meta.description.isNotEmpty
+                                      ? u.meta.description
+                                      : [
+                                          ...u.meta.matches,
+                                          ...u.meta.includes,
+                                        ].join(', ').ifEmpty('Every page'),
+                                  style: c.text.uiSm(color: c.low),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SToggle(
+                            value: u.on,
+                            onChanged: (v) => b.saveScript(u.copyWith(on: v)),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    SToggle(
-                      value: u.on,
-                      onChanged: (v) => b.saveScript(u.copyWith(on: v)),
-                    ),
-                  ],
-                ),
-              ),
+                  ),
+              ],
             ),
-        ],
-      ),
     );
   }
 
@@ -1363,16 +1507,17 @@ class ScriptsPage extends ConsumerWidget {
       await _push(context, const ScriptEditor());
       return;
     }
-    final url = TextEditingController();
-    final ok = await _formDialog(
+    final typed = await _askFor(
       context,
       title: 'Add a userscript',
-      fields: [('Address', _Field(controller: url, hint: 'https://example.com/script.user.js'))],
+      fields: const [(label: 'Address', hint: 'https://example.com/script.user.js', mono: true)],
       confirm: 'Fetch',
+      check: (t) => fetchAddress(t.single) == null
+          ? 'Type the address it’s at, such as example.com/script.user.js'
+          : null,
     );
-    final u = url.text.trim();
-    url.dispose();
-    if (ok != true || !u.startsWith('http')) return;
+    if (typed == null) return;
+    final u = fetchAddress(typed.single)!;
     try {
       final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
       final res = await (await client.getUrl(Uri.parse(u))).close();
@@ -1388,7 +1533,7 @@ class ScriptsPage extends ConsumerWidget {
         ),
       );
     } catch (e) {
-      if (context.mounted) _say(context, 'Couldn’t fetch it: $e');
+      if (context.mounted) say(context, 'Couldn’t fetch it. ${fetchProblem(e)}');
     }
   }
 }
@@ -1411,7 +1556,8 @@ class ScriptEditor extends ConsumerStatefulWidget {
 }
 
 class _ScriptEditorState extends ConsumerState<ScriptEditor> {
-  late final _ctrl = TextEditingController(text: widget.script?.code ?? _template);
+  late final _saved = widget.script?.code ?? _template;
+  late final _ctrl = TextEditingController(text: _saved)..addListener(() => setState(() {}));
 
   static const _template = '''// ==UserScript==
 // @name        My script
@@ -1434,57 +1580,63 @@ class _ScriptEditorState extends ConsumerState<ScriptEditor> {
     final existing =
         widget.script != null &&
         ref.read(browserProvider).scripts.any((s) => s.id == widget.script!.id);
-    return SubPage(
-      title: existing ? ScriptMeta.parse(_ctrl.text).name : 'New userscript',
-      actions: [
-        if (existing)
-          SIconBtn(
-            icon: Icons.delete_outline_rounded,
-            size: 44,
-            tooltip: 'Delete',
-            color: c.danger,
+    // one just fetched isn't kept until it's saved, either
+    return _KeepsEdits(
+      unsaved: _ctrl.text != _saved || widget.script != null && !existing,
+      child: SubPage(
+        title: existing ? ScriptMeta.parse(_ctrl.text).name : 'New userscript',
+        actions: [
+          if (existing)
+            SIconBtn(
+              icon: Icons.delete_outline_rounded,
+              size: 44,
+              tooltip: 'Delete',
+              color: c.danger,
+              onPressed: () {
+                final old = widget.script!;
+                b.removeScript(old.id);
+                say(context, 'Deleted ${old.meta.name}', undo: () => b.saveScript(old));
+                Navigator.of(context).pop();
+              },
+            ),
+          const SizedBox(width: 4),
+          SBtn(
+            kind: BtnKind.solid,
+            size: BtnSize.sm,
             onPressed: () {
-              b.removeScript(widget.script!.id);
+              final old = widget.script;
+              b.saveScript(
+                old == null
+                    ? UserScript(
+                        id: _newId(),
+                        code: _ctrl.text,
+                        added: DateTime.now().millisecondsSinceEpoch,
+                      )
+                    : old.copyWith(code: _ctrl.text),
+              );
               Navigator.of(context).pop();
             },
+            child: const Text('Save'),
           ),
-        const SizedBox(width: 4),
-        SBtn(
-          kind: BtnKind.solid,
-          size: BtnSize.sm,
-          onPressed: () {
-            final old = widget.script;
-            b.saveScript(
-              old == null
-                  ? UserScript(
-                      id: _newId(),
-                      code: _ctrl.text,
-                      added: DateTime.now().millisecondsSinceEpoch,
-                    )
-                  : old.copyWith(code: _ctrl.text),
-            );
-            Navigator.of(context).pop();
-          },
-          child: const Text('Save'),
-        ),
-      ],
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: c.input,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: c.line),
-          ),
-          child: TextField(
-            controller: _ctrl,
-            expands: true,
-            maxLines: null,
-            autocorrect: false,
-            enableSuggestions: false,
-            style: c.text.monoSm(color: c.hi),
-            decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: c.input,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: c.line),
+            ),
+            child: TextField(
+              controller: _ctrl,
+              expands: true,
+              maxLines: null,
+              autocorrect: false,
+              enableSuggestions: false,
+              style: c.text.monoSm(color: c.hi),
+              decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+            ),
           ),
         ),
       ),

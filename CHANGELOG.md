@@ -11,6 +11,54 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-23
+
+### Added
+
+- The Android browser opens sites that ask for a name and password in a box of their
+  own, such as routers and some file servers. Their downloads carry the sign-in too.
+- **Undo** after closing every tab, hiding an element, or removing a bookmark, a filter
+  list or a userscript in the Android browser.
+
+### Changed
+
+- **Back in the Android browser** from a link that opened in a new tab closes that tab
+  and returns to the page it came from. Before, it left the browser.
+- Tabs left open last time load when you look at them, not all at once at the start.
+- A page that can't be opened says why in plain words, with **Try again**, in place of
+  Android's own error page.
+- The browser's menu fits on the screen: Bookmark, Find, Copy link and Translate are side
+  by side at its top.
+- The address bar shows whose site it is however long the address, and streams are
+  listed by the page's title instead of `master.m3u8`.
+- Buttons, switches and other controls on a phone are at least 44 px to the finger.
+
+### Fixed
+
+- **Desktop:** Completed shows file names in a small window. The average speed and then
+  the checksum make room for them.
+- The Add dialog says why it can't take a link that isn't `http` or `https`, such as one
+  that exists only inside a web page.
+- With large text on a phone, tab labels, lists and headers no longer wrap or get cut
+  off.
+- In the Android browser:
+  - The gallery's message no longer covers **Download**.
+  - Waiting for a new link no longer hides finding on the page, hiding an element, or
+    saving and filling a password.
+  - A blocked pop-up or an offer to sign in goes when you leave the page.
+  - An ad or picture with a bad certificate no longer says the page wasn't opened.
+  - A page stops playing when you switch tabs or leave the app.
+  - Back closes a full-screen video on Android 16.
+  - Your own rules and userscripts aren't lost by going back: it asks first. Deleting a
+    password asks too.
+  - A filter list or userscript address without `https://` works, and one that isn't an
+    address says so.
+  - The address bar's clear button comes and goes as you type, and back leaves the bar
+    before the page.
+  - Copied passwords stay out of Android's clipboard preview, and the keyboard doesn't
+    learn from what you type in a private tab's address bar.
+  - Empty pages, such as Bookmarks, say what goes there.
+
 ## [0.9.2] - 2026-12-23
 
 ### Changed
@@ -413,7 +461,8 @@ changes ship here.
 - Request headers attached to a download, including forwarded cookies, are stored in
   plain text in the app's data folder.
 
-[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.9.3...HEAD
+[0.9.3]: https://github.com/Purukitto/Shinsoku/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/Purukitto/Shinsoku/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/Purukitto/Shinsoku/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/Purukitto/Shinsoku/compare/v0.8.0...v0.9.0

@@ -130,7 +130,7 @@ class SmallField extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Container(
-      height: 40,
+      height: isTouch(context) ? touchTarget : 40,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: c.input,
@@ -238,7 +238,7 @@ class AdvancedToggle extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: EdgeInsets.symmetric(vertical: isTouch(context) ? 13 : 4),
         child: Row(
           children: [
             Icon(

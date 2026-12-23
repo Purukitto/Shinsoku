@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../platform.dart';
 import '../../theme/colors.dart';
 import '../../theme/text_styles.dart';
 
@@ -27,8 +28,9 @@ class SSegmented<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final touch = isTouch(context);
     return Container(
-      padding: const EdgeInsets.all(3),
+      padding: const EdgeInsets.symmetric(horizontal: 3),
       decoration: BoxDecoration(
         color: c.bg1,
         border: Border.all(color: c.lineHi),
@@ -40,8 +42,14 @@ class SSegmented<T> extends StatelessWidget {
           final sel = o.value == value;
           return GestureDetector(
             onTap: () => onChanged(o.value),
+            behavior: HitTestBehavior.opaque,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 150),
+              // the gap around it answers too
+              margin: const EdgeInsets.symmetric(vertical: 3),
+              constraints: touch
+                  ? const BoxConstraints(minWidth: touchTarget, minHeight: touchTarget - 6)
+                  : null,
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
               decoration: BoxDecoration(
                 color: sel ? c.bg3 : Colors.transparent,
@@ -49,6 +57,7 @@ class SSegmented<T> extends StatelessWidget {
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (o.icon != null) ...[
                     Icon(o.icon!, size: 15, color: sel ? c.hi : c.mid),
@@ -139,7 +148,7 @@ class _SSearchInputState extends State<SSearchInput> {
     final c = context.colors;
     return SizedBox(
       width: widget.width,
-      height: 34,
+      height: isTouch(context) ? touchTarget : 34,
       child: Container(
         padding: const EdgeInsets.only(left: 14, right: 5),
         decoration: BoxDecoration(
@@ -178,7 +187,7 @@ class _SSearchInputState extends State<SSearchInput> {
                   onTap: _clear,
                   behavior: HitTestBehavior.opaque,
                   child: Padding(
-                    padding: const EdgeInsets.all(6),
+                    padding: EdgeInsets.all(isTouch(context) ? 13 : 6),
                     child: Icon(Icons.close_rounded, size: 15, color: c.low),
                   ),
                 ),
