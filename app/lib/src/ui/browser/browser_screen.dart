@@ -18,8 +18,8 @@ import 'browser_pages.dart';
 import 'media_sheet.dart';
 import 'start_page.dart';
 
-/// The built-in browser (Android): an address bar, the page, and a bar of
-/// tools along the bottom. Downloads it catches go to the Add dialog (see
+/// The built-in browser (Android): an address bar and the page; its tools are
+/// [BrowserToolBar]. Downloads it catches go to the Add dialog (see
 /// `BrowserNotifier.downloads`, which the shell listens to).
 class BrowserScreen extends ConsumerStatefulWidget {
   const BrowserScreen({super.key, required this.onLeave});
@@ -131,7 +131,6 @@ class _BrowserScreenState extends ConsumerState<BrowserScreen> {
                 ],
               ),
             ),
-            const _ToolBar(),
           ],
         ),
       ),
@@ -345,9 +344,10 @@ class _PageView extends StatelessWidget {
   }
 }
 
-/// Back, forward, what the page plays, the tabs, and the menu.
-class _ToolBar extends ConsumerWidget {
-  const _ToolBar();
+/// Back, forward, what the page shows and plays, the tabs, and the menu. The
+/// shell puts it above its own tabs while the browser is open.
+class BrowserToolBar extends ConsumerWidget {
+  const BrowserToolBar({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

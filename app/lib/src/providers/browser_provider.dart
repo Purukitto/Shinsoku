@@ -930,10 +930,10 @@ class BrowserNotifier extends Notifier<BrowserState> {
   Future<Uint8List?> picture(String url) =>
       BrowserChannel.call<Uint8List>('picture', {'id': _id, 'url': url});
 
-  /// Downloads [media] all at once, with the page as their referrer and the
+  /// Downloads every one of [media], with the page as their referrer and the
   /// browser's name: no dialog, as a batch. One set of headers goes to all of
   /// them, so the cookie is sent only when they are all on one site.
-  Future<void> downloadAll(List<SpottedMedia> media) async {
+  Future<void> downloadMany(List<SpottedMedia> media) async {
     if (media.isEmpty) return;
     final page = state.tab?.url ?? '';
     final h = await BrowserChannel.call<Map<Object?, Object?>>('requestHeaders', {

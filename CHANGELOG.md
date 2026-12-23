@@ -11,6 +11,25 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-23
+
+### Changed
+
+- **Download multiple** replaces **Download all** in the Android browser, for videos as
+  well as pictures, and in the gallery. Everything starts checked; tap any to leave it
+  out, or use **Check all** and **Uncheck all**. **Download (n)** says how many it will
+  take.
+
+### Fixed
+
+- The message after an update no longer covers navigation: on desktop it stays beside
+  the sidebar and above the status bar, and in the Android browser above the browser's
+  own bar. It closes by itself after ten seconds, or with its ✕. Other messages keep
+  clear in the same way.
+- **What's new** in that message can be read: its text was nearly the colour of the
+  panel in dark mode. The labels on the coloured main buttons are dark now too, as
+  they were meant to be.
+
 ## [0.9.1] - 2026-12-23
 
 ### Added
@@ -394,7 +413,8 @@ changes ship here.
 - Request headers attached to a download, including forwarded cookies, are stored in
   plain text in the app's data folder.
 
-[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/Purukitto/Shinsoku/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/Purukitto/Shinsoku/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/Purukitto/Shinsoku/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/Purukitto/Shinsoku/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Purukitto/Shinsoku/compare/v0.7.0...v0.8.0

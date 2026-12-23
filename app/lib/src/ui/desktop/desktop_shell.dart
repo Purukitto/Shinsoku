@@ -25,6 +25,7 @@ import '../widgets/list_tools.dart';
 import '../widgets/logo.dart';
 import '../widgets/s_btn.dart';
 import '../widgets/segmented_control.dart';
+import '../widgets/whats_new_bar.dart';
 import 'screens/active_screen.dart';
 import 'screens/detail_screen.dart';
 import 'screens/completed_screen.dart';
@@ -60,6 +61,9 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
 
   /// The window's own focus: where the list's keys work.
   final _keysFocus = FocusNode(debugLabel: 'list keys');
+
+  /// Messages over the page, clear of the sidebar and the status bar.
+  final _pageMessages = GlobalKey<ScaffoldMessengerState>();
 
   @override
   void initState() {
@@ -345,13 +349,11 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       if (!just) return;
       final version = ref.read(updateProvider).newIn;
       ref.read(updateProvider.notifier).ackJustUpdated();
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text('Shinsoku is now $version'),
-          action: SnackBarAction(
-            label: 'What’s new',
-            onPressed: () => _navigate(_DesktopView.settings),
-          ),
+      _pageMessages.currentState?.showSnackBar(
+        whatsNewBar(
+          version: '$version',
+          width: 420,
+          onOpen: () => _navigate(_DesktopView.settings),
         ),
       );
     });
@@ -422,23 +424,38 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                     onOpenCompleted: _openCompleted,
                     onSettings: () => _navigate(_DesktopView.settings),
                   ),
-                  Expanded(child: content),
-                  if (paneOpen)
-                    Container(
-                      width: _paneW,
-                      decoration: BoxDecoration(
-                        border: Border(left: BorderSide(color: c.line)),
-                      ),
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(20),
-                        child: DetailScreen(
-                          key: ValueKey(_selectedId),
-                          itemId: _selectedId!,
-                          pane: true,
-                          onBack: () => setState(() => _selectedId = null),
+                  // messages float over the page alone, never over the
+                  // sidebar or the status bar
+                  Expanded(
+                    child: ScaffoldMessenger(
+                      key: _pageMessages,
+                      child: Scaffold(
+                        backgroundColor: c.bg0,
+                        body: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: content),
+                            if (paneOpen)
+                              Container(
+                                width: _paneW,
+                                decoration: BoxDecoration(
+                                  border: Border(left: BorderSide(color: c.line)),
+                                ),
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.all(20),
+                                  child: DetailScreen(
+                                    key: ValueKey(_selectedId),
+                                    itemId: _selectedId!,
+                                    pane: true,
+                                    onBack: () => setState(() => _selectedId = null),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),
+                  ),
                 ],
               ),
             ),
