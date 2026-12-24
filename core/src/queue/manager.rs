@@ -1061,8 +1061,12 @@ fn start_download(shared: Arc<Shared>, id: String) {
     {
         let mut inner = shared.inner.write().unwrap();
         match inner.items.get_mut(&id) {
-            // still waiting: a pause since `schedule` picked it keeps it stopped
-            Some(it) if matches!(it.status, DownloadStatus::Queued) => {
+            // still waiting: a pause or a hold since `schedule` picked it keeps it
+            // stopped
+            Some(it)
+                if matches!(it.status, DownloadStatus::Queued)
+                    && !shared.network_hold.load(Ordering::Relaxed) =>
+            {
                 it.status = DownloadStatus::Downloading;
                 it.retry_count = 0;
                 it.link_expired = false;

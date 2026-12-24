@@ -11,6 +11,11 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Only on Wi-Fi** could, rarely, let a download start again on mobile data just after
+  stopping it.
+
 ## [0.9.3] - 2026-12-23
 
 ### Added
