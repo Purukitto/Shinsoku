@@ -94,7 +94,7 @@ final List<DownloadItem> mockDownloads = [
   // ── HLS (M3U8) stream — segment-count progress, engine-chosen parallelism ──
   DownloadItem(
     id: 'dl-keynote',
-    name: 'Keynote_2025_Livestream.ts',
+    name: 'Keynote_2025_Livestream.mp4',
     host: 'live.streamhost.tv',
     fileType: FileType.video,
     totalBytes: (2.4 * _gb).round(),

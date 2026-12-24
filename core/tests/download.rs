@@ -688,6 +688,268 @@ async fn hls_resumes_after_pause() {
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
 
+// ── streams saved as MP4 ────────────────────────────────────────────────────
+
+/// 640x360 High profile parameter sets; the slices after them are filler, since
+/// repackaging never looks inside one.
+const SPS: &[u8] = &[
+    0x67, 0x64, 0x00, 0x1e, 0xac, 0xd9, 0x40, 0xa0, 0x2f, 0xf9, 0x70, 0x11, 0x00, 0x00, 0x03, 0x00,
+    0x01, 0x00, 0x00, 0x03, 0x00, 0x32, 0x0f, 0x16, 0x2d, 0x96,
+];
+const PPS: &[u8] = &[0x68, 0xeb, 0xe3, 0xcb, 0x22, 0xc0];
+const VIDEO_PID: u16 = 0x100;
+const AUDIO_PID: u16 = 0x101;
+
+/// Split `payload` into 188-byte packets, padding the last one.
+fn ts_packets(pid: u16, payload: &[u8], out: &mut Vec<u8>) {
+    let mut left = payload;
+    let mut first = true;
+    while !left.is_empty() {
+        let n = left.len().min(184);
+        let start = if first { 0x40 } else { 0 };
+        let pad = 184 - n;
+        let control = if pad > 0 { 0x30 } else { 0x10 };
+        out.extend_from_slice(&[0x47, start | (pid >> 8) as u8, pid as u8, control]);
+        if pad > 0 {
+            out.push(pad as u8 - 1);
+            if pad > 1 {
+                out.push(0);
+                out.extend(std::iter::repeat_n(0xff, pad - 2));
+            }
+        }
+        out.extend_from_slice(&left[..n]);
+        left = &left[n..];
+        first = false;
+    }
+}
+
+fn ts_table(id: u8, body: &[u8]) -> Vec<u8> {
+    let len = body.len() + 9;
+    let mut s = vec![0, id, 0xb0 | (len >> 8) as u8, len as u8, 0, 1, 0xc1, 0, 0];
+    s.extend_from_slice(body);
+    s.extend_from_slice(&[0; 4]); // checksum, which nothing here reads
+    s
+}
+
+fn pes(stream: u8, pts: u64, data: &[u8]) -> Vec<u8> {
+    let stamp = [
+        0x21 | (pts >> 29) as u8 & 0x0e,
+        (pts >> 22) as u8,
+        (pts >> 14) as u8 | 1,
+        (pts >> 7) as u8,
+        (pts << 1) as u8 | 1,
+    ];
+    [&[0, 0, 1, stream, 0, 0, 0x80, 0x80, 5][..], &stamp, data].concat()
+}
+
+/// An AAC-LC frame, 48 kHz stereo, holding `fill`.
+fn adts(fill: &[u8]) -> Vec<u8> {
+    let len = fill.len() + 7;
+    let head = [
+        0xff,
+        0xf1,
+        0x4c,
+        0x80 | (len >> 11) as u8,
+        (len >> 3) as u8,
+        (len << 5) as u8 | 0x1f,
+        0xfc,
+    ];
+    [&head, fill].concat()
+}
+
+/// One second of stream `n`: 25 pictures, 47 sound frames, or both.
+fn ts_segment(n: u64, video: bool, audio: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    ts_packets(0, &ts_table(0, &[0, 1, 0xf0, 0]), &mut out);
+    let mut map = vec![0xe1, 0, 0xf0, 0];
+    if video {
+        map.extend_from_slice(&[0x1b, 0xe1, 0, 0xf0, 0]);
+    }
+    if audio {
+        map.extend_from_slice(&[0x0f, 0xe1, 1, 0xf0, 0]);
+    }
+    ts_packets(0x1000, &ts_table(2, &map), &mut out);
+    let start = 90_000 * (n + 1);
+    if video {
+        for i in 0..25 {
+            let slice = if i == 0 { 0x65 } else { 0x41 };
+            let mut unit = vec![0, 0, 0, 1, 9, 0xf0];
+            for nal in [SPS, PPS, &[slice, 0x88, n as u8, i as u8, 0x77]] {
+                unit.extend_from_slice(&[0, 0, 1]);
+                unit.extend_from_slice(nal);
+            }
+            ts_packets(VIDEO_PID, &pes(0xe0, start + i * 3600, &unit), &mut out);
+        }
+    }
+    if audio {
+        for i in 47 * n..47 * (n + 1) {
+            let frame = adts(&[i as u8; 300]);
+            let pts = 90_000 + i * 1920;
+            ts_packets(AUDIO_PID, &pes(0xc0, pts, &frame), &mut out);
+        }
+    }
+    out
+}
+
+fn playlist_of(segments: &[&str]) -> Vec<u8> {
+    let mut p = String::from("#EXTM3U\n#EXT-X-TARGETDURATION:1\n");
+    for s in segments {
+        p.push_str(&format!("#EXTINF:1,\n{s}\n"));
+    }
+    p.push_str("#EXT-X-ENDLIST\n");
+    p.into_bytes()
+}
+
+const SPLIT_MASTER: &str = "#EXTM3U\n\
+    #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"en\",DEFAULT=YES,URI=\"a.m3u8\"\n\
+    #EXT-X-STREAM-INF:BANDWIDTH=900000,AUDIO=\"a\"\nv.m3u8\n";
+
+/// A stream of `n` seconds whose sound is a playlist of its own.
+fn split_stream(n: u64) -> HashMap<String, Vec<u8>> {
+    let mut routes =
+        HashMap::from([("/master.m3u8".to_string(), SPLIT_MASTER.as_bytes().to_vec())]);
+    for (kind, video) in [("v", true), ("a", false)] {
+        let names: Vec<String> = (0..n).map(|i| format!("{kind}{i}.ts")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        routes.insert(format!("/{kind}.m3u8"), playlist_of(&names));
+        for i in 0..n {
+            routes.insert(format!("/{kind}{i}.ts"), ts_segment(i, video, !video));
+        }
+    }
+    routes
+}
+
+/// Samples in each track of an MP4, in track order.
+fn mp4_samples(file: &[u8]) -> Vec<u32> {
+    file.windows(4)
+        .enumerate()
+        .filter(|(_, w)| w == b"stsz")
+        .map(|(i, _)| u32::from_be_bytes(file[i + 12..i + 16].try_into().unwrap()))
+        .collect()
+}
+
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+        .collect();
+    names.sort();
+    names
+}
+
+fn add_stream(manager: &QueueManager, addr: SocketAddr, path: &str, dir: &Path) -> String {
+    manager.add_hls(
+        format!("http://{addr}/{path}"),
+        dir.to_string_lossy().to_string(),
+        vec![],
+        Some("Show".into()),
+        false,
+    )
+}
+
+#[tokio::test]
+async fn ts_stream_is_saved_as_mp4() {
+    // all in one file, so this covers byte ranges too; `serve_map` ignores
+    // `Range`, as some hosts do
+    let (a, b) = (ts_segment(0, true, true), ts_segment(1, true, true));
+    let playlist = format!(
+        "#EXTM3U\n#EXT-X-TARGETDURATION:1\n\
+         #EXTINF:1,\n#EXT-X-BYTERANGE:{}@0\nall.ts\n\
+         #EXTINF:1,\n#EXT-X-BYTERANGE:{}\nall.ts\n#EXT-X-ENDLIST\n",
+        a.len(),
+        b.len()
+    );
+    let routes = HashMap::from([
+        ("/one.m3u8".to_string(), playlist.into_bytes()),
+        ("/all.ts".to_string(), [a, b].concat()),
+    ]);
+    let addr = serve_map(routes, 0, &[]).await;
+    let (manager, dir) = sched_manager("ts_mp4");
+    let id = add_stream(&manager, addr, "one.m3u8", &dir);
+    assert_eq!(wait_done(&manager, &id).await, DownloadStatus::Completed);
+    let it = manager.get(&id).unwrap();
+    assert_eq!(it.filename, "Show.mp4");
+    let file = std::fs::read(&it.dest_path).unwrap();
+    assert_eq!(it.total_bytes, file.len() as u64);
+    assert_eq!(mp4_samples(&file), [50, 94]);
+    assert_eq!(names_in(&dir), ["Show.mp4"]);
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+/// The sound of a stream that has it apart is joined in, and a pause while it
+/// downloads changes nothing in the file.
+#[tokio::test]
+async fn separate_sound_is_joined_and_resumes() {
+    let slow = serve_map(split_stream(4), 60, &[]).await;
+    let fast = serve_map(split_stream(4), 0, &[]).await;
+    let (manager, dir) = sched_manager("split");
+    manager.set_max_connections(1);
+    let whole_dir = dir.join("whole");
+    std::fs::create_dir_all(&whole_dir).unwrap();
+    let whole = add_stream(&manager, fast, "master.m3u8", &whole_dir);
+    assert_eq!(wait_done(&manager, &whole).await, DownloadStatus::Completed);
+    let expected = std::fs::read(manager.get(&whole).unwrap().dest_path).unwrap();
+    assert_eq!(mp4_samples(&expected), [100, 188]);
+    assert_eq!(names_in(&whole_dir), ["Show.mp4"]);
+
+    let id = add_stream(&manager, slow, "master.m3u8", &dir);
+    let it = wait_until(&manager, &id, |it| it.segment_done >= 5).await;
+    assert_eq!(it.segment_total, 8);
+    manager.pause(&id);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let it = manager.get(&id).unwrap();
+    assert_eq!(it.status, DownloadStatus::Paused);
+    assert!((5..8).contains(&it.segment_done), "{}", it.segment_done);
+    manager.resume(&id);
+    assert_eq!(wait_done(&manager, &id).await, DownloadStatus::Completed);
+    let it = manager.get(&id).unwrap();
+    assert!(std::fs::read(&it.dest_path).unwrap() == expected);
+    assert_eq!(names_in(&dir), ["Show.mp4", "whole"]);
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+/// Sound that can't go in an MP4 is kept beside the video, not lost.
+#[tokio::test]
+async fn sound_that_cant_be_joined_is_kept() {
+    let mut routes = split_stream(1);
+    let sound = make_data(5_000);
+    routes.insert("/a0.ts".into(), sound.clone());
+    let addr = serve_map(routes, 0, &[]).await;
+    let (manager, dir) = sched_manager("split_odd");
+    let id = add_stream(&manager, addr, "master.m3u8", &dir);
+    assert_eq!(wait_done(&manager, &id).await, DownloadStatus::Completed);
+    assert_eq!(manager.get(&id).unwrap().filename, "Show.ts");
+    assert_eq!(names_in(&dir), ["Show (audio).ts", "Show.ts"]);
+    assert!(std::fs::read(dir.join("Show (audio).ts")).unwrap() == sound);
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
+/// A stream a past version left half done, planned as video alone in a `.ts`,
+/// finishes as that.
+#[tokio::test]
+async fn stream_from_a_past_version_finishes_as_planned() {
+    let addr = serve_map(split_stream(3), 0, &[]).await;
+    let (planner, dir) = sched_manager("split_old");
+    planner.set_network_hold(true);
+    let id = add_stream(&planner, addr, "master.m3u8", &dir);
+    let first = ts_segment(0, true, false);
+    let mut it = planner.get(&id).unwrap();
+    it.filename = "Show.ts".into();
+    it.dest_path = dir.join("Show.ts").to_string_lossy().to_string();
+    it.segment_total = 3;
+    it.segment_done = 1;
+    it.downloaded_bytes = first.len() as u64;
+    std::fs::write(temp_path(Path::new(&it.dest_path)), &first).unwrap();
+    let store = dir.join("downloads.json");
+    shinsoku_core::storage::store::save(&store, &[it]).unwrap();
+
+    let manager = QueueManager::with_store(store);
+    assert_eq!(wait_done(&manager, &id).await, DownloadStatus::Completed);
+    let expected: Vec<u8> = (0..3).flat_map(|i| ts_segment(i, true, false)).collect();
+    assert!(std::fs::read(dir.join("Show.ts")).unwrap() == expected);
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}
+
 /// Like `serve`, but answers 403 to any request lacking the exact `Cookie:`
 /// line — proves per-download headers are sent on probe and every segment.
 async fn serve_requiring_cookie(data: Arc<Vec<u8>>, cookie: &'static str) -> SocketAddr {
@@ -2038,7 +2300,7 @@ async fn a_batch_keeps_its_order_and_leaves_out_what_isnt_a_link() {
     assert_eq!(ids.len(), 4);
     let items: Vec<DownloadItem> = ids.iter().map(|id| manager.get(id).unwrap()).collect();
     let names: Vec<&str> = items.iter().map(|it| it.filename.as_str()).collect();
-    assert_eq!(names, ["one.bin", "same.jpg", "same.jpg", "show.ts"]);
+    assert_eq!(names, ["one.bin", "same.jpg", "same.jpg", "show.mp4"]);
     assert_eq!(items[0].kind, DownloadKind::Http);
     assert_eq!(items[3].kind, DownloadKind::Hls);
     assert!(items.iter().all(|it| it.scheduled && it.headers.len() == 1));

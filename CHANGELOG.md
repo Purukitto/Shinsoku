@@ -11,6 +11,27 @@ the entry is marked **Breaking** under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- Streams (`.m3u8`) whose sound is kept apart from the video now have it: Shinsoku
+  downloads the stream's default sound and joins it in. Before, they were saved silent.
+- Streams that keep all their parts in one file (byte ranges).
+
+### Changed
+
+- **Streams are saved as `.mp4`**, which more players open and seek in, instead of
+  `.ts`. The video and sound are copied, not encoded again. A stream in a format other
+  than H.264 with AAC stays a `.ts`.
+- A stream's row shows how much has downloaded and about how much there is, in place of
+  a count of parts that didn't move, and says when the file is being saved.
+
+### Fixed
+
+- **Only on Wi-Fi** could, rarely, let a download start again on mobile data just after
+  stopping it.
+- Streams with encryption Shinsoku can't undo (`SAMPLE-AES-CTR`) are refused, not saved
+  as a file that won't play.
+
 ## [0.9.3] - 2026-12-23
 
 ### Added

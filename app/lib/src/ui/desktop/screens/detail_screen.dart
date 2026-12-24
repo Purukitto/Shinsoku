@@ -226,7 +226,9 @@ class DetailScreen extends ConsumerWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      it.isHls && it.segmentTotal > 0
+                      it.savingStream
+                          ? stateWord(it)
+                          : it.isHls && it.segmentTotal > 0
                           ? '${it.segmentDone} of ${it.segmentTotal} parts'
                           : '${fmtBytes(it.downloadedBytes)} of ${fmtBytes(it.totalBytes)}',
                       textAlign: TextAlign.right,

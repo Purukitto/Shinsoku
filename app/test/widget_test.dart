@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shinsoku/src/services/storage_service.dart';
+import 'package:shinsoku/src/models/format.dart';
 import 'package:shinsoku/src/models/download_item.dart';
 import 'package:shinsoku/src/models/list_query.dart';
 import 'package:shinsoku/src/platform.dart';
@@ -556,6 +557,25 @@ void main() {
     expect(settings.read(settingsProvider).pureBlack, isTrue);
     // let the debounced save run out
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a stream row shows its size so far, then that it is being saved', (tester) async {
+    const mb = 1024 * 1024;
+    final stream = _running.copyWith(
+      isHls: true,
+      segmentTotal: 40,
+      segmentDone: 10,
+      downloadedBytes: 10 * mb,
+      totalBytes: 40 * mb,
+    );
+    await _pumpRow(tester, _FakeDownloads([stream]));
+    expect(find.text('${fmtBytes(10 * mb)} / ~${fmtBytes(40 * mb)}'), findsOneWidget);
+    expect(find.textContaining('saving as MP4'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await _pumpRow(tester, _FakeDownloads([stream.copyWith(downloadedBytes: 40 * mb)]));
+    expect(find.text('${fmtBytes(40 * mb)} / ${fmtBytes(40 * mb)}'), findsOneWidget);
+    expect(find.textContaining('saving as MP4'), findsOneWidget);
   });
 
   testWidgets('a phone row shows progress and pauses', (tester) async {
@@ -1765,7 +1785,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('4 links · 1 repeated'), findsOneWidget);
       expect(find.text('p1.jpg'), findsOneWidget);
-      expect(find.text('clip.ts'), findsOneWidget);
+      expect(find.text('clip.mp4'), findsOneWidget);
       expect(find.text('Stream'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Leave out').first);

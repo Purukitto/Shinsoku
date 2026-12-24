@@ -101,7 +101,7 @@ Iterable<String> expandPattern(String link) sync* {
 bool hasPattern(String link) => _range.hasMatch(link);
 
 /// The name a link's file gets before its server says otherwise: the last part
-/// of its path, or "download". A stream is saved as `.ts`.
+/// of its path, or "download". A stream is saved as `.mp4`.
 String linkFileName(String link) {
   final path = link.split(_queryOrFragment).first;
   var name = path.substring(path.indexOf('//') + 2).split('/').skip(1).lastOrNull ?? '';
@@ -113,7 +113,7 @@ String linkFileName(String link) {
   if (name.isEmpty) return 'download';
   if (isStreamLink(link)) {
     final stem = name.substring(0, math.max(0, name.length - 5));
-    return '${stem.isEmpty ? 'stream' : stem}.ts';
+    return '${stem.isEmpty ? 'stream' : stem}.mp4';
   }
   return name;
 }

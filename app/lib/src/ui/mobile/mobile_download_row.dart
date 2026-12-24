@@ -58,6 +58,8 @@ class MobileDownloadRow extends ConsumerWidget {
         ? ('Link expired — get a new one to carry on', c.amber)
         : failed
         ? (it.error ?? 'Failed', c.danger)
+        : it.savingStream
+        ? (stateWord(it), c.mid)
         : active
         ? ('${fmtSpeed(it.speedBps)}${eta != null ? ' · ${fmtEta(eta)}' : ''}', c.mid)
         : it.waitingForWifi
@@ -67,9 +69,7 @@ class MobileDownloadRow extends ConsumerWidget {
         : it.status == DownloadStatus.queued
         ? ('Waiting for a free slot', c.amber)
         : (stateWord(it), stateColor(c, it));
-    final size = it.isHls && it.segmentTotal > 0
-        ? '${it.segmentDone} / ${it.segmentTotal} parts'
-        : '${fmtBytes(it.downloadedBytes)} / ${fmtBytes(it.totalBytes)}';
+    final size = sizeLine(it);
 
     return GestureDetector(
       onTap: onOpen,
