@@ -89,15 +89,28 @@ scope unless added later.
   `DownloadItem.kind` discriminates `Http` and `Hls`; `run_hls` in
   `core/src/queue/manager.rs` parses the playlist (`core/src/protocols/hls.rs`), picks
   the highest-bitrate variant, downloads segments with `buffered(N)` (bounded
-  concurrency, ordered append), decrypts AES-128 (`aes`, `cbc`) and concatenates to one
-  file — `.ts`, or `.mp4` when there is an fMP4 init map. Video on demand only: a
-  playlist without `#EXT-X-ENDLIST` is rejected; `SAMPLE-AES`, DASH and remuxing are out
-  of scope. Progress is segment-count based but travels in the byte fields:
-  `downloaded_bytes` is committed bytes (the exact resume anchor — resume truncates the
-  temp file to it) and `total_bytes` a self-refining estimate. Detection is a
+  concurrency, ordered append), decrypts AES-128 (`aes`, `cbc`) and concatenates them.
+  Sound that is a stream of its own (`#EXT-X-MEDIA` with a `URI`) goes through the same
+  steps after the video, into a temp file of its own. Video on demand only: a playlist
+  without `#EXT-X-ENDLIST` is rejected; `SAMPLE-AES` and DASH are not supported.
+  Progress is segment-count based but travels in the byte fields: `downloaded_bytes` is
+  the bytes committed to both files (the exact resume anchor — resume truncates the temp
+  files to it) and `total_bytes` a self-refining estimate. Detection is a
   `webRequest` sniffer in `extension/shared/background.js` feeding the toolbar popup,
   which posts to `/api/add-stream`; pasting an `.m3u8` URL into Add also works, because
   `probe_url` flags it and the app calls `add_stream`.
+- **Streams are saved as MP4 by our own remuxer** (`core/src/mux/`), not FFmpeg. What HLS
+  needs is narrow (H.264 and AAC out of MPEG-TS, AAC out of ADTS, anything out of
+  fragmented MP4), while FFmpeg would add tens of megabytes to every build, a native build
+  per platform and a second licence. Nothing is encoded again: samples are copied, so it
+  runs at disk speed and holds only the sample tables in memory. It works on the finished
+  parts rather than while downloading, so a pause at any point resumes from the parts, and
+  a stream it can't handle is still there to keep as a `.ts`; the price is room for a
+  second copy for a moment. The index goes at the end of the file, which needs one pass
+  instead of two and only matters to a player reading over HTTP. Timestamps that jump, as
+  around an ad on its own clock, carry on from where the stream was, by the same amount in
+  every track, so sound and picture stay together. A fragmented MP4 with its sound inside
+  is already one file and is left as it is.
 - **Retry and failure handling** — in the engine, per segment.
   `run_segments` (`core/src/engine/orchestrator.rs`) gives each segment its own retry
   loop, so one bad connection reconnects from its own offset while the others keep

@@ -42,7 +42,7 @@ class DownloadItem {
   final String? checksumAlgo;
   final bool? checksumVerified;
 
-  /// HLS stream download (concatenated M3U8 segments) vs a plain byte-range file.
+  /// HLS stream download (M3U8 segments made into one file) vs a plain byte-range file.
   final bool isHls;
 
   /// HLS only: total media segments / segments completed (0 for plain downloads).
@@ -113,6 +113,14 @@ class DownloadItem {
 
   /// Waiting for Wi-Fi: it would run, but the phone is on mobile data.
   bool get waitingForWifi => networkHeld && status == DownloadStatus.queued;
+
+  /// Every part of the stream is here, and the engine is making the file of them.
+  /// Until then a stream's [totalBytes] is an estimate above what has come.
+  bool get savingStream =>
+      isHls &&
+      status == DownloadStatus.downloading &&
+      totalBytes > 0 &&
+      downloadedBytes >= totalBytes;
 
   int? get etaSeconds {
     if (speedBps <= 0 || status != DownloadStatus.downloading) return null;

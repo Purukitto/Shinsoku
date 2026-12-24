@@ -123,14 +123,14 @@ class _DownloadRowState extends ConsumerState<DownloadRow> {
     final active = it.status == DownloadStatus.downloading;
     final failed = it.status == DownloadStatus.error;
     final eta = it.etaSeconds;
-    final size = it.isHls && it.segmentTotal > 0
-        ? '${it.segmentDone} / ${it.segmentTotal} parts'
-        : '${fmtBytes(it.downloadedBytes)} / ${fmtBytes(it.totalBytes)}';
+    final size = sizeLine(it);
     // what goes after the site, when something is wrong or waiting
     final note = failed && it.linkExpired
         ? 'Link expired — get a new one to carry on'
         : failed
         ? it.error ?? 'Failed'
+        : it.savingStream
+        ? 'saving as MP4'
         : it.waitingForWifi
         ? 'waiting for Wi-Fi'
         : it.waitingForOffPeak

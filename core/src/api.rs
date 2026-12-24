@@ -310,7 +310,7 @@ pub async fn probe_url(url: String, headers: Vec<(String, String)>) -> anyhow::R
         let stem = stem.get(..stem.len() - 5).unwrap_or(stem); // drop ".m3u8"
         let host = url.split('/').nth(2).unwrap_or("").to_string();
         return Ok(ProbeResult {
-            filename: format!("{stem}.ts"),
+            filename: format!("{stem}.mp4"),
             total_bytes: 0,
             resumable: false,
             mime_type: Some("application/vnd.apple.mpegurl".to_string()),

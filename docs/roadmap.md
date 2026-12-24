@@ -60,11 +60,11 @@ beyond that.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| HLS (`.m3u8`) | Partial | Video on demand; AES-128. No live streams, no `SAMPLE-AES` |
+| HLS (`.m3u8`) | Partial | Video on demand; AES-128; byte ranges. Saved as MP4. No live streams, no `SAMPLE-AES`, no choice of quality or language |
 | `.m3u` playlists | Not started | |
 | MPEG-DASH | Not started | |
-| Convert `.ts` to `.mp4` when done | Not started | |
-| Join separate audio and video streams | Not started | |
+| Convert `.ts` to `.mp4` when done | Done | H.264 with AAC, without encoding again; a stream in another format stays `.ts` |
+| Join separate audio and video streams | Done | For HLS, with the stream's default sound |
 | Spot videos on a page | Done | The extension spots HLS on desktop. On Android the built-in browser lists a page's video, audio, HLS streams and pictures, with a preview of each and a gallery of all of them |
 | Built-in player: play while downloading, picture-in-picture | Not started | |
 

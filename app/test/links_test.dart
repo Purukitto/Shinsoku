@@ -163,9 +163,9 @@ void main() {
       expect(linkFileName('https://e.com/%zz.bin'), '%zz.bin');
     });
 
-    test('a stream is saved as .ts', () {
+    test('a stream is saved as .mp4', () {
       expect(isStreamLink('https://e.com/v/index.M3U8?token=1'), isTrue);
-      expect(linkFileName('https://e.com/v/index.m3u8?token=1'), 'index.ts');
+      expect(linkFileName('https://e.com/v/index.m3u8?token=1'), 'index.mp4');
       expect(isStreamLink('https://e.com/v/index.m3u'), isFalse);
     });
 

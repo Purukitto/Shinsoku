@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import '../../../models/download_item.dart';
+import '../../../models/format.dart';
 import '../../../theme/colors.dart';
 import '../../widgets/pill.dart';
 
 /// Where a download stands, in words: [stateWord] and [stateColor] for a list's
 /// status column, [StatusLabel] for a pill.
 String stateWord(DownloadItem it) => switch (it.status) {
+  DownloadStatus.downloading when it.savingStream => 'Saving as MP4',
   DownloadStatus.downloading => 'Downloading',
   DownloadStatus.queued when it.networkHeld => 'Wi-Fi only',
   DownloadStatus.queued when it.scheduled => 'Off-peak',
@@ -15,6 +17,13 @@ String stateWord(DownloadItem it) => switch (it.status) {
   DownloadStatus.error => 'Failed',
   DownloadStatus.completed => 'Done',
 };
+
+/// How much of a download is here, for its row. A stream's size is an estimate
+/// until its last part.
+String sizeLine(DownloadItem it) {
+  final about = it.isHls && it.downloadedBytes < it.totalBytes ? '~' : '';
+  return '${fmtBytes(it.downloadedBytes)} / $about${fmtBytes(it.totalBytes)}';
+}
 
 Color stateColor(SColors c, DownloadItem it) => switch (it.status) {
   DownloadStatus.downloading => c.hi,

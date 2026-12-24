@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Result};
 use chrono::{Datelike, Timelike};
 use futures::StreamExt;
-use reqwest::header::HeaderMap;
-use reqwest::Client;
+use reqwest::header::{HeaderMap, RANGE};
+use reqwest::{Client, StatusCode};
 use tokio::fs::{File, OpenOptions};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt, BufWriter, SeekFrom};
 use tokio::runtime::Runtime;
@@ -21,11 +21,12 @@ use crate::engine::download::{
     NameConflict, SaveAs,
 };
 use crate::engine::orchestrator::{fetch_plan, run_segments};
-use crate::engine::retry::{describe, needs_new_link, within, Retry, RetryPolicy};
+use crate::engine::retry::{describe, needs_new_link, within, FetchError, Retry, RetryPolicy};
 use crate::engine::throttle::RateLimiter;
+use crate::mux::{self, MuxError};
 use crate::protocols::hls::{self, KeyMethod};
 use crate::protocols::http::{build_client, build_headers, probe_range};
-use crate::storage::assembler::{finalize, temp_path};
+use crate::storage::assembler::{finalize, side_path, temp_path, Side};
 use crate::storage::integrity::{hash_file, HashAlgo};
 use crate::storage::partial::prepare_destination;
 use crate::storage::store;
@@ -291,7 +292,7 @@ impl QueueManager {
     }
 
     /// Queue an HLS (M3U8) download. `url` is the playlist; the engine fetches it,
-    /// picks the highest-bitrate variant, and concatenates the media segments.
+    /// picks the highest-bitrate variant, and saves its segments as one MP4.
     pub fn add_hls(
         &self,
         url: String,
@@ -304,7 +305,7 @@ impl QueueManager {
     }
 
     /// [`Self::add_hls`], saved as the user picked. A chosen name replaces
-    /// `title`; its extension still follows the stream's segments.
+    /// `title`; its extension still follows the stream.
     pub fn add_hls_as(
         &self,
         url: String,
@@ -497,11 +498,16 @@ impl QueueManager {
             d
         };
         self.shared.active.lock().unwrap().remove(id);
-        // remove in-flight temp
+        // remove in-flight temps
         if let Some(dest) = dest {
-            let temp = temp_path(&dest);
             self.shared.rt.spawn(async move {
-                let _ = tokio::fs::remove_file(temp).await;
+                for temp in [
+                    temp_path(&dest),
+                    side_path(&dest, Side::Audio),
+                    side_path(&dest, Side::Joined),
+                ] {
+                    let _ = tokio::fs::remove_file(temp).await;
+                }
             });
         }
         schedule_persist(&self.shared);
@@ -1337,19 +1343,20 @@ async fn run_download_inner(
 // ── HLS pipeline ────────────────────────────────────────────────────────────
 
 /// Download an HLS (M3U8) stream: fetch the playlist (resolving a master to its
-/// highest-bitrate variant), then download + AES-128-decrypt media segments and
-/// concatenate them in order. Segments commit strictly in submission order, so
-/// the temp file is always a clean prefix — resume re-fetches the playlist and
-/// continues from `segment_done`. Progress is tracked here directly (the item is
-/// not registered with the byte aggregator), so `downloaded_bytes` always equals
-/// the committed byte length (the exact resume anchor).
+/// highest-bitrate variant), download + AES-128-decrypt its media segments into
+/// a temp file, then the same for its sound when that is a separate stream, and
+/// save the result as one MP4. Segments commit strictly in order, video first,
+/// so each temp file is always a clean prefix — resume re-fetches the playlist
+/// and continues from `segment_done`. Progress is tracked here directly (the
+/// item is not registered with the byte aggregator), so `downloaded_bytes`
+/// always equals the bytes committed to both files (the exact resume anchor).
 async fn run_hls(
     shared: &Arc<Shared>,
     id: &str,
     cancel: &CancellationToken,
     retry: &Retry,
 ) -> Result<()> {
-    let (playlist_url, dest, root, headers, resume_committed, resume_done, connections, is_first) = {
+    let (playlist_url, dest, root, headers, bytes, done, connections, known) = {
         let inner = shared.inner.read().unwrap();
         let it = inner
             .items
@@ -1363,7 +1370,7 @@ async fn run_hls(
             it.downloaded_bytes,
             it.segment_done,
             it.connections.max(1) as usize,
-            it.segment_total == 0,
+            Some(it.segment_total).filter(|&n| n > 0),
         )
     };
     let fetch = Fetcher {
@@ -1374,31 +1381,20 @@ async fn run_hls(
     };
 
     let base = Url::parse(&playlist_url).map_err(|e| anyhow::anyhow!("bad playlist url: {e}"))?;
-    let media = fetch_media_playlist(&fetch, &base).await?;
-    if !media.endlist {
-        return Err(anyhow::anyhow!("live streams are not supported"));
-    }
-    if media.segments.is_empty() {
-        return Err(anyhow::anyhow!("playlist has no media segments"));
-    }
-    if media
-        .segments
-        .iter()
-        .any(|s| matches!(&s.key, Some(k) if k.method == KeyMethod::SampleAes))
+    let stream = fetch_stream(&fetch, &base, known).await?;
+    for media in [Some(&stream.video), stream.audio.as_ref()]
+        .into_iter()
+        .flatten()
     {
-        return Err(anyhow::anyhow!("SAMPLE-AES encryption is not supported"));
+        check_downloadable(media)?;
     }
+    let total = stream.parts();
+    let video_parts = stream.video.segments.len() as u32;
 
-    let segment_total = media.segments.len() as u32;
-
-    // Resolve output path on the first run (correct extension, categorize, name rule).
-    let dest = if is_first {
+    // Resolve output path on the first run (categorize, name rule).
+    let dest = if known.is_none() {
         let rules = save_rules(shared, id);
-        let mut d = if media.init.is_some() {
-            with_extension(&dest, "mp4")
-        } else {
-            dest
-        };
+        let mut d = with_extension(&dest, "mp4");
         if shared.categorize.load(Ordering::Relaxed) && !rules.folder_chosen {
             d = root.join(category_folder("video")).join(filename_of(&d));
         }
@@ -1409,19 +1405,15 @@ async fn run_hls(
             Placement::Write(d) => (d, false),
             Placement::Skip(d) => (d, true),
         };
-        let size = if skip {
-            tokio::fs::metadata(&d).await.map(|m| m.len()).unwrap_or(0)
-        } else {
-            0
-        };
+        let size = if skip { file_len(&d).await } else { 0 };
         {
             let mut inner = shared.inner.write().unwrap();
             if let Some(it) = inner.items.get_mut(id) {
                 it.dest_path = d.to_string_lossy().to_string();
                 it.filename = filename_of(&d);
-                it.segment_total = segment_total;
+                it.segment_total = total;
                 if skip {
-                    it.segment_done = segment_total;
+                    it.segment_done = total;
                     it.total_bytes = size;
                     it.downloaded_bytes = size;
                     it.skipped = true;
@@ -1437,162 +1429,363 @@ async fn run_hls(
         dest
     };
     let temp = temp_path(&dest);
+    let audio_temp = side_path(&dest, Side::Audio);
 
-    // Pre-fetch distinct AES-128 keys (usually one for the whole playlist).
-    let keys = fetch_keys(&fetch, &media).await?;
-
-    // Open temp: resume truncates to the committed prefix; otherwise start fresh,
-    // writing the fMP4 init segment first when present.
-    let resume =
-        !is_first && resume_done > 0 && tokio::fs::try_exists(&temp).await.unwrap_or(false);
-    let (mut writer, mut committed, start_index) = if resume {
-        let mut f = OpenOptions::new().write(true).open(&temp).await?;
-        f.set_len(resume_committed).await?;
-        f.seek(SeekFrom::Start(resume_committed)).await?;
-        (
-            BufWriter::with_capacity(256 * 1024, f),
-            resume_committed,
-            resume_done as usize,
-        )
-    } else {
-        let mut f = File::create(&temp).await?;
-        let mut committed = 0u64;
-        if let Some(init_url) = &media.init {
-            let bytes = fetch.bytes(init_url).await?;
-            f.write_all(&bytes).await?;
-            committed = bytes.len() as u64;
-        }
-        {
-            let mut inner = shared.inner.write().unwrap();
-            if let Some(it) = inner.items.get_mut(id) {
-                it.segment_done = 0;
-                it.downloaded_bytes = committed;
+    // What is already on disk. A file shorter than what was committed to it, or
+    // a playlist that has changed length, starts over.
+    let (mut video_from, mut audio_from) = (Part::default(), Part::default());
+    if known == Some(total) {
+        let video_len = file_len(&temp).await;
+        if done <= video_parts {
+            if video_len >= bytes {
+                video_from = Part { done, bytes };
+            }
+        } else if video_len > 0 && bytes >= video_len {
+            video_from = Part {
+                done: video_parts,
+                bytes: video_len,
+            };
+            let audio = Part {
+                done: done - video_parts,
+                bytes: bytes - video_len,
+            };
+            if file_len(&audio_temp).await >= audio.bytes {
+                audio_from = audio;
             }
         }
-        (BufWriter::with_capacity(256 * 1024, f), committed, 0)
-    };
-
-    // Resolve each remaining segment to an owned task (URL + decryption material)
-    // so the stream yields owned values — a closure returning a future that borrows
-    // its reference argument hits a higher-ranked-lifetime limitation.
-    let tasks: Vec<SegTask> = media.segments[start_index..]
-        .iter()
-        .map(|seg| {
-            let key = seg
-                .key
-                .as_ref()
-                .filter(|k| k.method == KeyMethod::Aes128)
-                .and_then(|k| k.uri.as_ref())
-                .and_then(|u| keys.get(u.as_str()))
-                .copied();
-            let iv = seg
-                .key
-                .as_ref()
-                .and_then(|k| k.iv)
-                .unwrap_or_else(|| hls::derive_iv(seg.seq));
-            SegTask {
-                url: seg.url.clone(),
-                key,
-                iv,
-            }
-        })
-        .collect();
-
-    // Bounded-concurrency, order-preserving segment download → ordered append.
-    let (fetch, limiter) = (&fetch, &*shared.limiter);
-    let mut stream = futures::stream::iter(tasks)
-        .map(|t| async move { fetch.segment(limiter, &t).await })
-        .buffered(connections);
-
-    let mut done = resume_done;
-    let mut last = Instant::now();
-    let mut last_bytes = committed;
-    let mut since_persist: u32 = 0;
-
-    loop {
-        tokio::select! {
-            biased;
-            // pause: stop pulling; dropping `stream` aborts in-flight segment fetches
-            _ = cancel.cancelled() => break,
-            next = stream.next() => match next {
-                None => break,
-                Some(Err(e)) => return Err(e),
-                Some(Ok(bytes)) => {
-                    writer.write_all(&bytes).await?;
-                    writer.flush().await?; // durable prefix before recording the commit
-                    committed += bytes.len() as u64;
-                    done += 1;
-
-                    let now = Instant::now();
-                    let dt = (now - last).as_secs_f64();
-                    let emit = dt >= 0.25;
-                    {
-                        let mut inner = shared.inner.write().unwrap();
-                        if let Some(it) = inner.items.get_mut(id) {
-                            it.downloaded_bytes = committed;
-                            it.segment_done = done;
-                            it.total_bytes = committed / done as u64 * segment_total as u64;
-                            if emit {
-                                let speed = ((committed - last_bytes) as f64 / dt).round() as u64;
-                                it.speed_bps = speed;
-                                if speed > it.peak_bps {
-                                    it.peak_bps = speed;
-                                }
-                                push_history(&mut it.speed_history, speed);
-                            }
-                        }
-                    }
-                    if emit {
-                        emit_item(shared, id);
-                        last = now;
-                        last_bytes = committed;
-                        since_persist += 1;
-                        if since_persist >= 20 {
-                            schedule_persist(shared);
-                            since_persist = 0;
-                        }
-                    }
-                }
-            },
-        }
+    } else if let Some(it) = shared.inner.write().unwrap().items.get_mut(id) {
+        it.segment_total = total;
     }
 
+    let run = HlsRun {
+        shared,
+        id,
+        fetch: &fetch,
+        cancel,
+        connections,
+    };
+    let video = run
+        .fetch_parts(&stream.video, &temp, video_from, |p| {
+            let video = p.bytes / p.done.max(1) as u64 * video_parts as u64;
+            // its sound isn't measured yet; a twelfth is about usual
+            let sound = stream.audio.as_ref().map_or(0, |_| video / 12);
+            (p, video + sound)
+        })
+        .await?;
+    if let Some(audio) = &stream.audio {
+        if cancel.is_cancelled() {
+            return Ok(());
+        }
+        let audio_parts = audio.segments.len() as u64;
+        run.fetch_parts(audio, &audio_temp, audio_from, |p| {
+            let whole = Part {
+                done: video.done + p.done,
+                bytes: video.bytes + p.bytes,
+            };
+            let sound = p.bytes / p.done.max(1) as u64 * audio_parts;
+            (whole, video.bytes + sound)
+        })
+        .await?;
+    }
     if cancel.is_cancelled() {
         return Ok(()); // paused; committed prefix + segment_done persisted for resume
     }
 
-    // all segments consumed → exact final size, then atomic rename
     {
         let mut inner = shared.inner.write().unwrap();
         if let Some(it) = inner.items.get_mut(id) {
-            it.total_bytes = committed;
-            it.downloaded_bytes = committed;
-            it.segment_done = segment_total;
+            it.total_bytes = it.downloaded_bytes;
             it.speed_bps = 0;
         }
     }
-    finalize(&temp, &dest).await?;
+    emit_item(shared, id);
+    let Some(saved) = save_stream(shared, id, &dest, stream.audio.is_some(), cancel).await? else {
+        return Ok(()); // paused; the parts stay for resume
+    };
+    let size = file_len(&saved).await;
+    let mut inner = shared.inner.write().unwrap();
+    if let Some(it) = inner.items.get_mut(id) {
+        it.dest_path = saved.to_string_lossy().to_string();
+        it.filename = filename_of(&saved);
+        it.total_bytes = size;
+        it.downloaded_bytes = size;
+    }
     Ok(())
 }
 
-/// Fetch the playlist and resolve a master to its highest-bitrate media playlist.
-async fn fetch_media_playlist(fetch: &Fetcher<'_>, url: &Url) -> Result<hls::MediaPlaylist> {
+async fn file_len(path: &Path) -> u64 {
+    tokio::fs::metadata(path).await.map_or(0, |m| m.len())
+}
+
+/// How much of a stream is on disk: whole segments, and the bytes they came to.
+#[derive(Debug, Clone, Copy, Default)]
+struct Part {
+    done: u32,
+    bytes: u64,
+}
+
+/// One run of an HLS download.
+struct HlsRun<'a> {
+    shared: &'a Arc<Shared>,
+    id: &'a str,
+    fetch: &'a Fetcher<'a>,
+    cancel: &'a CancellationToken,
+    connections: usize,
+}
+
+impl HlsRun<'_> {
+    /// Download the segments of `media` after `from` onto the end of `path`.
+    /// `overall` turns this file's progress into the download's, with an
+    /// estimate of its whole size. Returns early, without an error, on a pause.
+    async fn fetch_parts(
+        &self,
+        media: &hls::MediaPlaylist,
+        path: &Path,
+        from: Part,
+        overall: impl Fn(Part) -> (Part, u64),
+    ) -> Result<Part> {
+        let (shared, id) = (self.shared, self.id);
+        let mut at = from;
+        {
+            let (whole, _) = overall(at);
+            let mut inner = shared.inner.write().unwrap();
+            if let Some(it) = inner.items.get_mut(id) {
+                it.segment_done = whole.done;
+                it.downloaded_bytes = whole.bytes;
+            }
+        }
+        if at.done as usize >= media.segments.len() {
+            return Ok(at);
+        }
+
+        // Pre-fetch distinct AES-128 keys (usually one for the whole playlist).
+        let keys = fetch_keys(self.fetch, media).await?;
+        let file = if at.done > 0 {
+            let mut f = OpenOptions::new().write(true).open(path).await?;
+            f.set_len(at.bytes).await?;
+            f.seek(SeekFrom::Start(at.bytes)).await?;
+            f
+        } else {
+            File::create(path).await?
+        };
+        let mut writer = BufWriter::with_capacity(256 * 1024, file);
+
+        // Owned tasks, so the stream yields owned values — a closure returning a
+        // future that borrows its reference argument hits a higher-ranked-lifetime
+        // limitation.
+        let tasks = segment_tasks(media, at.done as usize, &keys);
+        let (fetch, limiter) = (self.fetch, &*shared.limiter);
+        // Bounded-concurrency, order-preserving segment download → ordered append.
+        let mut stream = futures::stream::iter(tasks)
+            .map(|t| async move { fetch.segment(limiter, &t).await })
+            .buffered(self.connections);
+
+        let mut last = Instant::now();
+        let mut last_bytes = at.bytes;
+        let mut since_persist: u32 = 0;
+        loop {
+            let bytes = tokio::select! {
+                biased;
+                // pause: stop pulling; dropping `stream` aborts in-flight segment fetches
+                _ = self.cancel.cancelled() => break,
+                next = stream.next() => match next {
+                    None => break,
+                    Some(r) => r?,
+                },
+            };
+            writer.write_all(&bytes).await?;
+            writer.flush().await?; // durable prefix before recording the commit
+            at.bytes += bytes.len() as u64;
+            at.done += 1;
+
+            let now = Instant::now();
+            let dt = (now - last).as_secs_f64();
+            let emit = dt >= 0.25;
+            {
+                let (whole, estimate) = overall(at);
+                let mut inner = shared.inner.write().unwrap();
+                if let Some(it) = inner.items.get_mut(id) {
+                    it.downloaded_bytes = whole.bytes;
+                    it.segment_done = whole.done;
+                    it.total_bytes = estimate;
+                    if emit {
+                        let speed = ((at.bytes - last_bytes) as f64 / dt).round() as u64;
+                        it.speed_bps = speed;
+                        if speed > it.peak_bps {
+                            it.peak_bps = speed;
+                        }
+                        push_history(&mut it.speed_history, speed);
+                    }
+                }
+            }
+            if emit {
+                emit_item(shared, id);
+                last = now;
+                last_bytes = at.bytes;
+                since_persist += 1;
+                if since_persist >= 20 {
+                    schedule_persist(shared);
+                    since_persist = 0;
+                }
+            }
+        }
+        Ok(at)
+    }
+}
+
+/// Turn the downloaded parts of the stream for `dest` into the finished file:
+/// an MP4, with the separate sound joined in. A stream whose formats can't go in
+/// one is kept as it came, with any separate sound in a file beside it. Returns
+/// where the file is, or `None` when paused.
+async fn save_stream(
+    shared: &Shared,
+    id: &str,
+    dest: &Path,
+    has_audio: bool,
+    cancel: &CancellationToken,
+) -> Result<Option<PathBuf>> {
+    let temp = temp_path(dest);
+    let audio_temp = side_path(dest, Side::Audio);
+    let format = stream_format(&temp).await;
+    // `.ts`: planned by a version that saved streams as they came
+    let wants_mp4 = dest.extension().is_some_and(|e| e == "mp4");
+    if !has_audio && (format == "mp4" || !wants_mp4) {
+        finalize(&temp, dest).await?;
+        return Ok(Some(dest.to_path_buf()));
+    }
+
+    let joined = side_path(dest, Side::Joined);
+    let result = {
+        let (video, out, cancel) = (temp.clone(), joined.clone(), cancel.clone());
+        let audio = has_audio.then(|| audio_temp.clone());
+        tokio::task::spawn_blocking(move || {
+            mux::to_mp4(&video, audio.as_deref(), &out, || cancel.is_cancelled())
+        })
+        .await?
+    };
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&joined).await;
+    }
+    match result {
+        Ok(()) => {
+            finalize(&joined, dest).await?;
+            let _ = tokio::fs::remove_file(&temp).await;
+            let _ = tokio::fs::remove_file(&audio_temp).await;
+            return Ok(Some(dest.to_path_buf()));
+        }
+        Err(MuxError::Cancelled) => return Ok(None),
+        // the parts stay, so trying again (after making room, say) only joins them
+        Err(MuxError::Io(e)) if has_audio => return Err(e.into()),
+        Err(_) => {}
+    }
+
+    let rule = match save_rules(shared, id).on_conflict {
+        NameConflict::Skip => NameConflict::Rename,
+        rule => rule,
+    };
+    if has_audio {
+        let stem = dest.file_stem().unwrap_or_default().to_string_lossy();
+        let ext = match stream_format(&audio_temp).await {
+            "mp4" => "m4a",
+            other => other,
+        };
+        let beside = dest.with_file_name(format!("{stem} (audio).{ext}"));
+        keep_as(&audio_temp, &beside, rule).await?;
+    }
+    if format == "mp4" {
+        finalize(&temp, dest).await?;
+        return Ok(Some(dest.to_path_buf()));
+    }
+    keep_as(&temp, &with_extension(dest, format), rule)
+        .await
+        .map(Some)
+}
+
+/// The extension that fits what a stream's segments came to.
+async fn stream_format(path: &Path) -> &'static str {
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || mux::extension_of(&path))
+        .await
+        .unwrap_or("ts")
+}
+
+/// Move `from` to a name as close to `dest` as `rule` allows.
+async fn keep_as(from: &Path, dest: &Path, rule: NameConflict) -> Result<PathBuf> {
+    let (Placement::Write(d) | Placement::Skip(d)) = place(dest, rule)?;
+    let claim = temp_path(&d);
+    tokio::fs::rename(from, &claim).await?;
+    finalize(&claim, &d).await?;
+    Ok(d)
+}
+
+/// A stream's playlists.
+struct Stream {
+    video: hls::MediaPlaylist,
+    /// Its sound, when that is a stream of its own.
+    audio: Option<hls::MediaPlaylist>,
+}
+
+impl Stream {
+    fn parts(&self) -> u32 {
+        let audio = self.audio.as_ref().map_or(0, |a| a.segments.len());
+        (self.video.segments.len() + audio) as u32
+    }
+}
+
+/// Fetch the playlist and resolve a master to its best variant and its sound.
+/// `known` is how many parts the download was planned with, if it was.
+async fn fetch_stream(fetch: &Fetcher<'_>, url: &Url, known: Option<u32>) -> Result<Stream> {
     let text = fetch.text(url).await?;
-    match hls::parse(&text, url)? {
-        hls::Playlist::Media(m) => Ok(m),
-        hls::Playlist::Master(variants) => {
-            let best = hls::pick_best(&variants)
-                .ok_or_else(|| anyhow::anyhow!("master playlist has no variants"))?;
-            let burl = best.url.clone();
-            let text = fetch.text(&burl).await?;
-            match hls::parse(&text, &burl)? {
-                hls::Playlist::Media(m) => Ok(m),
-                hls::Playlist::Master(_) => {
-                    Err(anyhow::anyhow!("nested master playlists are not supported"))
+    let master = match hls::parse(&text, url)? {
+        hls::Playlist::Media(video) => return Ok(Stream { video, audio: None }),
+        hls::Playlist::Master(m) => m,
+    };
+    let (best, sound) = master
+        .pick()
+        .ok_or_else(|| anyhow::anyhow!("master playlist has no variants"))?;
+    let mut stream = Stream {
+        video: fetch_media(fetch, &best.url).await?,
+        audio: None,
+    };
+    if let Some(sound) = sound {
+        stream.audio = Some(fetch_media(fetch, sound).await?);
+        // planned by a version that took the highest bitrate and left its
+        // separate sound out: carry on with the same
+        if known.is_some_and(|n| n != stream.parts()) {
+            if let Some(v) = hls::pick_best(&master.variants) {
+                let video = fetch_media(fetch, &v.url).await?;
+                if known == Some(video.segments.len() as u32) {
+                    return Ok(Stream { video, audio: None });
                 }
             }
         }
     }
+    Ok(stream)
+}
+
+async fn fetch_media(fetch: &Fetcher<'_>, url: &Url) -> Result<hls::MediaPlaylist> {
+    let text = fetch.text(url).await?;
+    match hls::parse(&text, url)? {
+        hls::Playlist::Media(m) => Ok(m),
+        hls::Playlist::Master(_) => bail!("nested master playlists are not supported"),
+    }
+}
+
+fn check_downloadable(media: &hls::MediaPlaylist) -> Result<()> {
+    if !media.endlist {
+        bail!("live streams are not supported");
+    }
+    if media.segments.is_empty() {
+        bail!("playlist has no media segments");
+    }
+    if media
+        .segments
+        .iter()
+        .any(|s| matches!(&s.key, Some(k) if k.method == KeyMethod::SampleAes))
+    {
+        bail!("SAMPLE-AES encryption is not supported");
+    }
+    Ok(())
 }
 
 /// Pre-fetch each distinct AES-128 key (16 bytes), mapped by key URI.
@@ -1601,8 +1794,10 @@ async fn fetch_keys(
     media: &hls::MediaPlaylist,
 ) -> Result<HashMap<String, [u8; 16]>> {
     let mut keys = HashMap::new();
-    for seg in &media.segments {
-        let Some(k) = &seg.key else { continue };
+    let mut used: Vec<&hls::KeyInfo> = Vec::new();
+    used.extend(media.segments.iter().filter_map(|s| s.key.as_ref()));
+    used.extend(media.inits.iter().filter_map(|i| i.key.as_ref()));
+    for k in used {
         if k.method != KeyMethod::Aes128 {
             continue;
         }
@@ -1628,12 +1823,57 @@ async fn fetch_keys(
     Ok(keys)
 }
 
-/// One segment's download plan: where to fetch it and how to decrypt it.
-struct SegTask {
+/// Something to fetch whole: where it is and how to decrypt it.
+#[derive(Clone)]
+struct Piece {
     url: Url,
-    /// AES-128 key bytes; `None` when the segment is unencrypted.
-    key: Option<[u8; 16]>,
-    iv: [u8; 16],
+    range: Option<hls::ByteRange>,
+    /// AES-128 key bytes and IV; `None` when unencrypted.
+    key: Option<([u8; 16], [u8; 16])>,
+}
+
+/// One segment's download plan.
+struct SegTask {
+    /// Init segment to put before it: the first, or one unlike the last segment's.
+    init: Option<Piece>,
+    media: Piece,
+}
+
+fn segment_tasks(
+    media: &hls::MediaPlaylist,
+    from: usize,
+    keys: &HashMap<String, [u8; 16]>,
+) -> Vec<SegTask> {
+    let key_of = |key: &Option<hls::KeyInfo>, seq: u64| {
+        let k = key.as_ref()?;
+        let bytes = keys.get(k.uri.as_ref()?.as_str())?;
+        Some((*bytes, k.iv.unwrap_or_else(|| hls::derive_iv(seq))))
+    };
+    let mut last = from
+        .checked_sub(1)
+        .and_then(|i| media.segments.get(i)?.init);
+    media.segments[from..]
+        .iter()
+        .map(|seg| {
+            let init = seg.init.filter(|_| seg.init != last).map(|i| {
+                let init = &media.inits[i];
+                Piece {
+                    url: init.url.clone(),
+                    range: init.range,
+                    key: key_of(&init.key, seg.seq),
+                }
+            });
+            last = seg.init;
+            SegTask {
+                init,
+                media: Piece {
+                    url: seg.url.clone(),
+                    range: seg.range,
+                    key: key_of(&seg.key, seg.seq),
+                },
+            }
+        })
+        .collect()
 }
 
 /// HLS requests with the download's headers, retried through transient failures
@@ -1654,7 +1894,7 @@ impl Fetcher<'_> {
         self.whole(url, |r| r.bytes()).await
     }
 
-    /// Small body read in one go (playlist, key, init map); the stall timeout
+    /// Small body read in one go (playlist, key); the stall timeout
     /// bounds the whole request.
     async fn whole<T, F, Fut>(&self, url: &Url, read: F) -> Result<T>
     where
@@ -1679,26 +1919,54 @@ impl Fetcher<'_> {
             .await
     }
 
-    /// Download one media segment fully (rate-limited) and AES-128-decrypt it if
-    /// a key is supplied. Cancellation is handled by the caller dropping the stream.
+    /// Download one media segment, after its init segment if it needs one.
+    /// Cancellation is handled by the caller dropping the stream.
     async fn segment(&self, limiter: &RateLimiter, task: &SegTask) -> Result<Vec<u8>> {
+        let Some(init) = &task.init else {
+            return self.piece(limiter, &task.media).await;
+        };
+        let mut data = self.piece(limiter, init).await?;
+        data.extend(self.piece(limiter, &task.media).await?);
+        Ok(data)
+    }
+
+    /// Fetch a piece fully (rate-limited) and AES-128-decrypt it if it has a key.
+    async fn piece(&self, limiter: &RateLimiter, piece: &Piece) -> Result<Vec<u8>> {
         let stall = self.retry.policy.stall_timeout;
         self.retry
             .run(self.cancel, || async {
-                let req = self
+                let mut req = self
                     .client
-                    .get(task.url.clone())
+                    .get(piece.url.clone())
                     .headers(self.headers.clone());
+                if let Some(r) = piece.range {
+                    req = req.header(RANGE, format!("bytes={}-{}", r.start, r.start + r.len - 1));
+                }
                 let resp = within(stall, req.send()).await??.error_for_status()?;
+                // a server without range support sends the whole file
+                let partial = resp.status() == StatusCode::PARTIAL_CONTENT;
+                let mut skip = piece.range.filter(|_| !partial).map_or(0, |r| r.start);
+                let want = piece.range.map(|r| r.len);
                 let mut stream = resp.bytes_stream();
                 let mut buf = Vec::new();
                 while let Some(chunk) = within(stall, stream.next()).await? {
                     let chunk = chunk?;
                     limiter.acquire(chunk.len() as u64).await;
-                    buf.extend_from_slice(&chunk);
+                    let from = skip.min(chunk.len() as u64);
+                    skip -= from;
+                    buf.extend_from_slice(&chunk[from as usize..]);
+                    if want.is_some_and(|n| buf.len() as u64 >= n) {
+                        break;
+                    }
                 }
-                match task.key {
-                    Some(key) => hls::decrypt_segment(buf, &key, &task.iv),
+                if let Some(n) = want {
+                    if (buf.len() as u64) < n {
+                        return Err(FetchError::Truncated.into());
+                    }
+                    buf.truncate(n as usize);
+                }
+                match &piece.key {
+                    Some((key, iv)) => hls::decrypt_segment(buf, key, iv),
                     None => Ok(buf),
                 }
             })
@@ -1760,8 +2028,8 @@ async fn verify_same_file(
                 retry: &retry,
                 cancel: &cancel,
             };
-            let media = fetch_media_playlist(&fetch, &base).await?;
-            let n = media.segments.len() as u32;
+            let known = Some(it.segment_total).filter(|&n| n > 0);
+            let n = fetch_stream(&fetch, &base, known).await?.parts();
             if it.segment_total > 0 && n != it.segment_total {
                 bail!(
                     "That playlist has {n} segments; this download has {}",
@@ -1970,7 +2238,7 @@ fn http_item(
 }
 
 /// A new HLS download, not yet queued. A chosen name replaces `title`; its
-/// extension still follows the stream's segments.
+/// extension still follows the stream.
 fn hls_item(
     url: String,
     dest_dir: String,
@@ -2096,8 +2364,8 @@ fn filename_from_url(url: &str) -> String {
 }
 
 /// Initial filename for an HLS download: the page title (sanitised) or the
-/// playlist's basename minus `.m3u8`. Extension is a `.ts` placeholder; `run_hls`
-/// corrects it to `.ts`/`.mp4` once the segment type is known.
+/// playlist's basename minus `.m3u8`, as the `.mp4` a stream is saved as unless
+/// its formats can't go in one.
 fn hls_filename(url: &str, title: Option<&str>) -> String {
     let base = title
         .map(str::trim)
@@ -2112,7 +2380,7 @@ fn hls_filename(url: &str, title: Option<&str>) -> String {
     } else {
         base
     };
-    format!("{base}.ts")
+    format!("{base}.mp4")
 }
 
 /// Strip characters illegal in Windows filenames.

@@ -307,9 +307,12 @@ what you don't want. A long press on a link or image downloads it.
 
 Paste an `.m3u8` link into Add, or send one from the extension. Shinsoku picks the
 highest-bitrate variant, downloads segments with bounded concurrency, decrypts AES-128,
-and joins them in order into a single `.ts` — or `.mp4` when the stream is fragmented
-MP4. Video on demand only: a playlist without `#EXT-X-ENDLIST` is a live stream and is
-refused rather than recorded forever.
+and saves them as one `.mp4`, copying the video and sound as they are rather than
+encoding them again. When a stream keeps its sound apart from its video, the default
+sound is downloaded too and joined in. Making the file takes as much free space again as
+the stream, for a moment. A `.ts` stream in a format other than H.264 with AAC stays a
+`.ts`, with any separate sound in a file beside it. Video on demand only: a playlist
+without `#EXT-X-ENDLIST` is a live stream and is refused rather than recorded forever.
 
 ## Privacy
 
@@ -467,6 +470,7 @@ a tick never rebuilds the whole screen.
 | `core/src/engine/worker.rs` | Stream one range into its slot, rate-limited and resumable |
 | `core/src/engine/retry.rs` | What is worth retrying, the backoff, and the failure reasons the UI shows |
 | `core/src/protocols/hls.rs` | Playlist parsing, variant choice, AES-128 |
+| `core/src/mux/` | Streams into MP4: MPEG-TS, ADTS and fMP4 in, one file out |
 | `core/src/storage/` | Partial files, atomic JSON store, streaming SHA-256 / MD5 |
 | `core/src/capture/mod.rs` | Loopback server the extension posts to |
 | `core/tests/download.rs` | Integration tests against a hermetic range server |
@@ -498,7 +502,7 @@ The goal for 1.0 is a complete download manager on Android and on desktop;
   limit.
 - FTP and BitTorrent. **Cap upload / seeding** in Settings is saved but has no effect
   until there is something to seed.
-- Live HLS, DASH, `SAMPLE-AES`, and remuxing `.ts` into `.mp4`.
+- Live HLS, DASH and `SAMPLE-AES`.
 - A built-in browser on desktop: the extension catches downloads in the browser you
   already use. On Android, **Secure DNS** covers the pages and files the browser loads,
   but forms a page sends go through Android's own DNS, as WebView hands over no request
