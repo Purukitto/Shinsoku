@@ -172,7 +172,9 @@ impl TsSource {
             return;
         }
         let first = s[8..s.len() - 4]
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .find(|e| e[0] != 0 || e[1] != 0);
         if let Some(e) = first {
             let pid = (e[2] as u16 & 0x1f) << 8 | e[3] as u16;
