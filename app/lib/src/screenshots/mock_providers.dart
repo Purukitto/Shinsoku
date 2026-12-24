@@ -5,14 +5,17 @@
 // settings/capture JSON files.
 import 'dart:async';
 
-import 'package:flutter_riverpod/misc.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../models/download_item.dart';
 import '../models/list_query.dart';
 import '../providers/autostart_provider.dart';
 import '../providers/capture_provider.dart';
 import '../providers/downloads_provider.dart';
+import '../providers/quick_add_provider.dart';
 import '../providers/settings_provider.dart';
+import '../providers/version_provider.dart';
 import '../rust/api.dart' as rust;
 import '../rust/engine/download.dart' as rd;
 import '../services/autostart_service.dart';
@@ -154,12 +157,44 @@ class _MockCapture extends CaptureNotifier {
   Future<void> setEnabled(bool on) async => state = state.copyWith(enabled: on);
 }
 
+/// Up to date, and never looking: the real one clears downloaded updates and
+/// notes the version that ran as it starts.
+class _MockUpdate extends UpdateNotifier {
+  @override
+  UpdateState build() {
+    ref.listen(appVersionProvider, (_, v) {
+      if (v case AsyncData(:final value)) state = state.copyWith(current: value);
+    });
+    return const UpdateState(stage: UpdateStage.upToDate, canInstall: true);
+  }
+
+  @override
+  Future<void> check() async {}
+  @override
+  Future<void> download() async {}
+  @override
+  Future<void> restartToUpdate() async {}
+  @override
+  Future<void> install() async {}
+}
+
+/// Shown as held without taking the key from the installed app.
+class _MockQuickAddKey extends QuickAddKeyNotifier {
+  @override
+  bool? build() => ref.watch(settingsProvider.select((s) => s.quickAddKey)) ? true : null;
+}
+
 /// Drop-in for `ProviderScope(overrides: ...)` in the screenshot entry point.
-final List<Override> screenshotOverrides = <Override>[
+final List<Override> screenshotOverrides = screenshotOverridesWith();
+
+/// The same with another updater, as a provider can be overridden only once.
+List<Override> screenshotOverridesWith({UpdateNotifier Function() update = _MockUpdate.new}) => [
   downloadsProvider.overrideWith(_MockDownloads.new),
   globalSpeedHistoryProvider.overrideWith(_MockGlobalSpeed.new),
   settingsProvider.overrideWith(_MockSettings.new),
   captureProvider.overrideWith(_MockCapture.new),
+  updateProvider.overrideWith(update),
+  quickAddKeyProvider.overrideWith(_MockQuickAddKey.new),
   browsersProvider.overrideWithValue(mockBrowsers),
   autostartServiceProvider.overrideWithValue(_MockAutostart()),
   // Detail screen's live poll — track the (mock) list instead of the engine.

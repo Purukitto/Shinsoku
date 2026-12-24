@@ -17,7 +17,7 @@ Write-Host 'Keys: F1 hero  F2 active  F3 detail  F4 add  F5 settings  F6 complet
 
 Push-Location (Join-Path $repo 'app')
 try {
-    flutter run -t lib/main_screenshots.dart -d windows --release --dart-define="SHOT_DIR=$shotDir"
+    flutter run -t lib/main_screenshots.dart -d windows --release --dart-define="SHOT_DIR=$shotDir" --dart-entrypoint-args=--screenshots
 }
 finally {
     Pop-Location
